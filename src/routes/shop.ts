@@ -112,22 +112,16 @@ async function claimGuestOrders(customerId: string, phoneValue: string, guestOwn
   return claimed;
 }
 
-// Public order lookup for guests who left this browser: phone + order id unlocks tracking.
+// Public order lookup by order ID (phone is already stored on the order).
 shopRouter.post("/track-order", async (req, res) => {
   const body = parse(z.object({
     orderId: z.string().trim().min(1).max(80),
-    phone: z.string().trim().min(10).max(20),
   }), req.body);
-  const mobile = normalizePhone(body.phone);
-  if (!/^[6-9]\d{9}$/.test(mobile)) throw badRequest("Enter a valid 10-digit mobile number");
-  const order = await prisma.order.findFirst({
-    where: {
-      id: body.orderId,
-      address: { path: ["phone"], equals: mobile },
-    },
+  const order = await prisma.order.findUnique({
+    where: { id: body.orderId },
     include: { items: true },
   });
-  if (!order) throw notFound("No order matches that phone number and order ID");
+  if (!order || order.paymentStatus === "failed") throw notFound("No order matches that order ID");
   const tracking = await customerTracking(order.id);
   res.set("Cache-Control", "private, no-store").json({ order, tracking });
 });
