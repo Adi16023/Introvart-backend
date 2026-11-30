@@ -35,11 +35,12 @@ export function buildApp() {
   app.use(rateLimit({ windowMs: 60_000, limit: 600, standardHeaders: true, legacyHeaders: false }));
 
   app.get("/health", async (_req, res) => {
+    const { HOMEPAGE_LAYOUTS } = await import("./services/homepage");
     try {
       await prisma.$queryRaw`select 1`;
-      res.json({ ok: true, db: "up" });
+      res.json({ ok: true, db: "up", homepageLayouts: HOMEPAGE_LAYOUTS.length });
     } catch {
-      res.status(503).json({ ok: false, db: "down" });
+      res.status(503).json({ ok: false, db: "down", homepageLayouts: HOMEPAGE_LAYOUTS.length });
     }
   });
 

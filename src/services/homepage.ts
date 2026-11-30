@@ -5,6 +5,8 @@ import { conflict } from "../lib/http";
 import { canonicalMediaUrl } from "../lib/storage";
 
 const KEY = "homepage";
+export const HOMEPAGE_LAYOUTS = ["grid", "all-small", "equidistant", "one-big", "big-left", "big-right", "hero", "two-big"] as const;
+const LAYOUTS = HOMEPAGE_LAYOUTS;
 const href = z.string().trim().max(1000).refine(
   (value) => value === "" || (/^\/(?!\/)/.test(value) && !/[\\\u0000-\u0020]/.test(value)) || /^https:\/\/[^\\\s]+$/i.test(value),
   "Use a site path or HTTPS URL",
@@ -30,7 +32,10 @@ export const homepageSectionSchema = z.object({
     .refine((cards) => new Set(cards.map((card) => card.id)).size === cards.length, "Card IDs must be unique"),
   spacing: z.number().int().min(0).max(160),
   /** Deals size arrangement presets. `grid` kept for older drafts. */
-  layout: z.enum(["grid", "all-small", "equidistant", "one-big", "big-left", "big-right", "hero", "two-big"]).default("all-small"),
+  layout: z.preprocess(
+    (value) => (typeof value === "string" && (LAYOUTS as readonly string[]).includes(value) ? value : "all-small"),
+    z.enum(LAYOUTS),
+  ).default("all-small"),
 }).refine((section) => section.type !== "products" || section.source !== "collection" || Boolean(section.collectionSlug), "Choose a collection");
 export const homepageSchema = z.object({
   version: z.literal(1),
@@ -46,12 +51,13 @@ export type HomepageDocument = z.infer<typeof documentSchema>;
 type Banner = { id: string; eyebrow: string; title: string; subtitle: string; href: string; image: string };
 
 function section(type: HomepageConfig["sections"][number]["type"], id: string, title: string) {
+  const deals = type === "deals" || type === "promotion";
   return {
-    id, type, enabled: true, title: type === "promotion" ? "Best deals" : title, subtitle: "", eyebrow: "",
-    href: type === "artists" ? "/artists" : type === "occasions" ? "/occasions" : type === "deals" || type === "promotion" ? "/offers" : "/shop",
-    buttonLabel: "See all", background: "#ffffff", textColor: "#252525", align: "left" as const,
-    columns: type === "deals" ? 4 : 3, limit: type === "artists" ? 6 : type === "deals" ? 4 : 8, source: "trending" as const,
-    selection: [], collectionSlug: "", cards: [], spacing: 40, layout: (type === "deals" ? "one-big" : "all-small") as const,
+    id, type, enabled: true, title: deals ? "Best deals" : title, subtitle: "", eyebrow: "",
+    href: type === "artists" ? "/artists" : type === "occasions" ? "/occasions" : deals ? "/deals" : "/shop",
+    buttonLabel: deals ? "View all" : "See all", background: "#ffffff", textColor: "#252525", align: "left" as const,
+    columns: deals ? 4 : 3, limit: type === "artists" ? 6 : deals ? 4 : 8, source: "trending" as const,
+    selection: [], collectionSlug: "", cards: [], spacing: 40, layout: (deals ? "one-big" : "all-small") as const,
   };
 }
 

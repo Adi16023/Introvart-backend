@@ -32,6 +32,27 @@ test("homepage validation rejects unsafe links, duplicate identifiers and out-of
   assert.equal(homepageSchema.safeParse(invalid).success, false);
 });
 
+test("homepage accepts every deals layout preset and coerces unknown layouts", () => {
+  const config = defaultHomepage(banners);
+  const layouts = ["grid", "all-small", "equidistant", "one-big", "big-left", "big-right", "hero", "two-big"] as const;
+  for (const layout of layouts) {
+    const next = structuredClone(config);
+    for (const section of next.sections) section.layout = layout;
+    const parsed = homepageSchema.safeParse(next);
+    assert.equal(parsed.success, true, layout);
+    if (parsed.success) assert.ok(parsed.data.sections.every((section) => section.layout === layout));
+  }
+  const legacy = structuredClone(config);
+  for (const section of legacy.sections) section.layout = "legacy-unknown" as typeof legacy.sections[number]["layout"];
+  const coerced = homepageSchema.safeParse(legacy);
+  assert.equal(coerced.success, true);
+  if (coerced.success) assert.ok(coerced.data.sections.every((section) => section.layout === "all-small"));
+  const deals = config.sections.find((section) => section.type === "deals" || section.type === "promotion");
+  assert.ok(deals);
+  assert.equal(deals.href, "/deals");
+  assert.equal(deals.buttonLabel, "View all");
+});
+
 test("homepage drafts, publishing, permissions, cache invalidation and curated content", async (t) => {
   function stub(target: object, method: string, implementation: (...args: never[]) => unknown) {
     const original: unknown = Reflect.get(target, method);
@@ -168,19 +189,38 @@ test("homepage drafts, publishing, permissions, cache invalidation and curated c
   rail.source = "collection"; rail.collectionSlug = "test";
   assert.deepEqual((await loadHomepageContent(curated)).sectionProducts[rail.id].map((item) => item.id), ["p2", "p1"]);
   assert.deepEqual((await call("/admin/cms/homepage").then((response) => response.json())).draft, draft, "Preview never saves");
+
+  const layouts = ["grid", "all-small", "equidistant", "one-big", "big-left", "big-right", "hero", "two-big"] as const;
+  let revision = 2;
+  for (const layout of layouts) {
+    const next = structuredClone(draft);
+    for (const section of next.sections) section.layout = layout;
+    const previewed = await call("/admin/cms/homepage/preview", "POST", next);
+    assert.equal(previewed.status, 200, `preview rejects layout ${layout}: ${await previewed.text()}`);
+    const drafted = await call("/admin/cms/homepage/draft", "PUT", { revision, config: next });
+    assert.equal(drafted.status, 200, `draft rejects layout ${layout}: ${await drafted.text()}`);
+    revision += 1;
+    const publishedLayouts = await call("/admin/cms/homepage/publish", "PUT", { revision, config: next });
+    assert.equal(publishedLayouts.status, 200, `publish rejects layout ${layout}: ${await publishedLayouts.text()}`);
+    revision += 1;
+    const liveLayouts = await call("/storefront/home", "GET", undefined, false).then((response) => response.json());
+    assert.ok(liveLayouts.homepage.sections.every((section: { layout: string }) => section.layout === layout), layout);
+  }
+  draft.sections.forEach((section) => { section.layout = "two-big"; });
+
   const unsafe = structuredClone(draft);
   unsafe.sections[0].href = "javascript:alert(1)";
-  assert.equal((await call("/admin/cms/homepage/publish", "PUT", { revision: 2, config: unsafe })).status, 400);
+  assert.equal((await call("/admin/cms/homepage/publish", "PUT", { revision, config: unsafe })).status, 400);
   const externalImage = structuredClone(draft);
   externalImage.sections.find((section) => section.type === "hero")!.cards[0].image = "https://outside.test/track.jpg";
-  assert.equal((await call("/admin/cms/homepage/draft", "PUT", { revision: 2, config: externalImage })).status, 400);
+  assert.equal((await call("/admin/cms/homepage/draft", "PUT", { revision, config: externalImage })).status, 400);
   assert.deepEqual((await call("/admin/cms/homepage").then((response) => response.json())).published, draft);
   user = { ...user, role: "support" };
   token = (await issueStaffToken(user)).accessToken;
   for (const [path, method, body] of [
     ["/admin/cms/homepage", "GET", undefined],
-    ["/admin/cms/homepage/draft", "PUT", { revision: 2, config: draft }],
-    ["/admin/cms/homepage/publish", "PUT", { revision: 2, config: draft }],
+    ["/admin/cms/homepage/draft", "PUT", { revision, config: draft }],
+    ["/admin/cms/homepage/publish", "PUT", { revision, config: draft }],
     ["/admin/cms/homepage/preview", "POST", draft],
   ] as const) assert.equal((await call(path, method, body)).status, 403);
 
@@ -195,7 +235,7 @@ test("homepage drafts, publishing, permissions, cache invalidation and curated c
     await reading;
     const next = structuredClone(draft);
     next.sections[0].title = "Latest published heading";
-    await saveHomepage(next, 2, true);
+    await saveHomepage(next, revision, true);
     invalidateStorefrontHome();
     const fresh = await loadStorefrontHome();
     assert.deepEqual(fresh.homepage, next);

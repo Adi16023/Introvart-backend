@@ -22,7 +22,9 @@ function withDeals(config: HomepageConfig): HomepageConfig {
       cards: deals.cards,
       limit: Math.max(sections[index].limit, deals.cards.length),
       columns: sections[index].columns || 4,
-      layout: sections[index].layout ?? "grid",
+      layout: sections[index].layout === "grid" ? "one-big" : (sections[index].layout ?? "one-big"),
+      href: !sections[index].href?.trim() || sections[index].href === "/offers" ? "/deals" : sections[index].href,
+      buttonLabel: sections[index].buttonLabel?.trim() || "View all",
       enabled: true,
     };
   } else {

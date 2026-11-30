@@ -46,12 +46,12 @@ test("focused storefront endpoints, public caching and private isolation", async
     assert.equal(args.select?.story, undefined);
     assert.equal(args.select?.descriptionHtml, undefined);
     assert.equal(args.select?.sourceRows, undefined);
-    assert.deepEqual(args.select?.variants, { select: { price: true }, orderBy: { price: "asc" }, take: 1 });
+    assert.deepEqual(args.select?.variants, { select: { id: true, price: true, compareAtPrice: true }, orderBy: { price: "asc" }, take: 1 });
     return [{
       id: "p1", slug: "print", title: "Print", image: "https://example.test/print.jpg",
       images: [1, 2, 3].map((position) => ({ src: `https://example.test/${position}.jpg`, position, alt: "" })),
       fulfilment: "platform_pod", basePrice: 0, priceFactor: 1, stock: null, rating: 4.8, reviewCount: 20,
-      artist: { id: "a1", name: "Test Artist" }, variants: [{ price: 120 }, { price: 99 }],
+      artist: { id: "a1", name: "Test Artist" }, variants: [{ id: "v1", price: 120, compareAtPrice: null }, { id: "v2", price: 99, compareAtPrice: 150 }],
     }];
   });
   stub(prisma.menuConfig, "findUnique", async () => null);
