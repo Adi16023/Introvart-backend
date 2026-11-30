@@ -17,6 +17,7 @@ import { shopRouter } from "./routes/shop";
 import { staffAuthRouter } from "./routes/staffAuth";
 import { productsRouter } from "./routes/products";
 import { shippingRouter } from "./routes/shipping";
+import { HOMEPAGE_LAYOUTS } from "./services/homepage";
 
 export function buildApp() {
   const app = express();
@@ -35,7 +36,6 @@ export function buildApp() {
   app.use(rateLimit({ windowMs: 60_000, limit: 600, standardHeaders: true, legacyHeaders: false }));
 
   app.get("/health", async (_req, res) => {
-    const { HOMEPAGE_LAYOUTS } = await import("./services/homepage");
     try {
       await prisma.$queryRaw`select 1`;
       res.json({ ok: true, db: "up", homepageLayouts: HOMEPAGE_LAYOUTS.length });

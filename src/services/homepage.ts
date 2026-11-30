@@ -57,7 +57,7 @@ function section(type: HomepageConfig["sections"][number]["type"], id: string, t
     href: type === "artists" ? "/artists" : type === "occasions" ? "/occasions" : deals ? "/deals" : "/shop",
     buttonLabel: deals ? "View all" : "See all", background: "#ffffff", textColor: "#252525", align: "left" as const,
     columns: deals ? 4 : 3, limit: type === "artists" ? 6 : deals ? 4 : 8, source: "trending" as const,
-    selection: [], collectionSlug: "", cards: [], spacing: 40, layout: (deals ? "one-big" : "all-small") as const,
+    selection: [], collectionSlug: "", cards: [], spacing: 40, layout: deals ? "one-big" as const : "all-small" as const,
   };
 }
 
