@@ -8,6 +8,22 @@ const hex = z.string().trim().regex(/^#[0-9a-fA-F]{6}$/, "Use a colour like #e10
 const href = z.string().trim().max(500)
   .refine((value) => value === "" || /^\/(?!\/)/.test(value) || /^https:\/\//i.test(value), "Use a path such as /shop or an https:// link");
 
+export const ANNOUNCEMENT_ICON_IDS = [
+  "bullet",
+  "star",
+  "gift",
+  "truck",
+  "percent",
+  "sparkle",
+  "heart",
+  "fire",
+  "leaf",
+  "tag",
+  "megaphone",
+  "flash",
+  "none",
+] as const;
+
 export const announcementSchema = z.object({
   enabled: z.boolean(),
   speed: z.enum(["slow", "normal", "fast"]),
@@ -18,10 +34,42 @@ export const announcementSchema = z.object({
     id: z.string().trim().min(1).max(80),
     text: z.string().trim().min(1).max(160),
     href: href.default(""),
+    icon: z.enum(ANNOUNCEMENT_ICON_IDS).default("bullet"),
   })).max(10),
 });
 
 export type Announcement = z.infer<typeof announcementSchema>;
+
+function normalizeAnnouncement(value: unknown): Announcement | null {
+  const parsed = announcementSchema.safeParse(value);
+  if (parsed.success) return parsed.data;
+
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  const messages = Array.isArray(raw.messages)
+    ? raw.messages.map((entry, index) => {
+        const message = entry && typeof entry === "object" ? entry as Record<string, unknown> : {};
+        const icon = typeof message.icon === "string" && (ANNOUNCEMENT_ICON_IDS as readonly string[]).includes(message.icon)
+          ? message.icon
+          : "bullet";
+        return {
+          id: typeof message.id === "string" && message.id.trim() ? message.id : `message-${index + 1}`,
+          text: typeof message.text === "string" ? message.text : "",
+          href: typeof message.href === "string" ? message.href : "",
+          icon,
+        };
+      })
+    : [];
+  const fallback = announcementSchema.safeParse({
+    enabled: typeof raw.enabled === "boolean" ? raw.enabled : true,
+    speed: raw.speed === "slow" || raw.speed === "fast" || raw.speed === "normal" ? raw.speed : "normal",
+    pauseOnHover: typeof raw.pauseOnHover === "boolean" ? raw.pauseOnHover : true,
+    background: typeof raw.background === "string" ? raw.background : "#d14327",
+    textColor: typeof raw.textColor === "string" ? raw.textColor : "#ffffff",
+    messages: messages.filter((message) => message.text.trim()),
+  });
+  return fallback.success ? fallback.data : null;
+}
 
 // Until staff save their own messages, the bar keeps showing the free-shipping message it always had.
 async function defaultAnnouncement(): Promise<Announcement> {
@@ -36,17 +84,17 @@ async function defaultAnnouncement(): Promise<Announcement> {
     pauseOnHover: true,
     background: "#d14327",
     textColor: "#ffffff",
-    messages: text ? [{ id: "free-shipping", text, href: "" }] : [],
+    messages: text ? [{ id: "free-shipping", text, href: "", icon: "bullet" }] : [],
   };
 }
 
 export async function loadAnnouncement(): Promise<Announcement> {
   const row = await prisma.siteSetting.findUnique({ where: { key: KEY } });
-  const parsed = announcementSchema.safeParse(row?.data);
-  return parsed.success ? parsed.data : defaultAnnouncement();
+  return normalizeAnnouncement(row?.data) ?? defaultAnnouncement();
 }
 
 export async function saveAnnouncement(input: Announcement): Promise<Announcement> {
-  await prisma.siteSetting.upsert({ where: { key: KEY }, update: { data: json(input) }, create: { key: KEY, data: json(input) } });
-  return input;
+  const saved = announcementSchema.parse(input);
+  await prisma.siteSetting.upsert({ where: { key: KEY }, update: { data: json(saved) }, create: { key: KEY, data: json(saved) } });
+  return saved;
 }
