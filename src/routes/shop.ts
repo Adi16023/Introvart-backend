@@ -55,9 +55,11 @@ shopRouter.post("/session", async (req, res) => {
       },
     });
   }
-  // A guest cart carries over when the shopper signs in.
+  // A guest cart and any guest orders for this email/browser carry over when the shopper signs in.
   const guest = req.header("x-guest-id");
-  if (guest) await mergeGuest(`guest:${guest}`, customer.id);
+  const guestOwner = guest ? `guest:${guest}` : undefined;
+  if (guestOwner) await mergeGuest(guestOwner, customer.id);
+  await claimGuestOrders(customer.id, customer.email, guestOwner);
   res.json(customer);
 });
 
@@ -76,6 +78,37 @@ async function mergeGuest(guestOwner: string, customerId: string) {
   ]);
   return items.length;
 }
+
+/** Attach guest checkout orders to a customer account (same email and/or same browser guest id). */
+async function claimGuestOrders(customerId: string, email: string, guestOwner?: string) {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized && !guestOwner) return 0;
+  const result = await prisma.order.updateMany({
+    where: {
+      OR: [
+        ...(guestOwner ? [{ ownerId: guestOwner, customerId: "guest" }] : []),
+        ...(normalized ? [{ email: normalized, customerId: "guest" }] : []),
+      ],
+    },
+    data: { customerId, ownerId: customerId },
+  });
+  return result.count;
+}
+
+// Public order lookup for guests who left this browser: email + order id unlocks tracking.
+shopRouter.post("/track-order", async (req, res) => {
+  const body = parse(z.object({
+    orderId: z.string().trim().min(1).max(80),
+    email: z.string().trim().email().max(254),
+  }), req.body);
+  const order = await prisma.order.findFirst({
+    where: { id: body.orderId, email: body.email.toLowerCase() },
+    include: { items: true },
+  });
+  if (!order) throw notFound("No order matches that email and order ID");
+  const tracking = await customerTracking(order.id);
+  res.set("Cache-Control", "private, no-store").json({ order, tracking });
+});
 
 shopRouter.post("/cart/merge", needCustomer, async (req, res) => {
   const { guestId } = parse(z.object({ guestId: z.string().min(1) }), req.body);

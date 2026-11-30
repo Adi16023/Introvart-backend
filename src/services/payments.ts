@@ -35,7 +35,7 @@ export async function startPayment(orderId: string) {
     orderId: order.id,
     amount: order.payable,
     customer: { id: order.ownerId ?? order.customerId, name: order.customerName, email: order.email, phone },
-    returnUrl: env.frontendUrl ? `${env.frontendUrl}/account/orders/${order.id}` : undefined,
+    returnUrl: env.frontendUrl ? `${env.frontendUrl}/checkout/success?order=${encodeURIComponent(order.id)}` : undefined,
     // Cashfree only delivers webhooks to public https addresses.
     notifyUrl: apiUrl.startsWith("https://") ? `${apiUrl}/api/v1/payments/cashfree/webhook` : undefined,
     expiresAt: new Date(Date.now() + SESSION_MINUTES * 60_000),
