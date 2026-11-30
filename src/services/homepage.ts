@@ -29,8 +29,8 @@ export const homepageSectionSchema = z.object({
   collectionSlug: z.string().max(200), cards: z.array(cardSchema).max(12)
     .refine((cards) => new Set(cards.map((card) => card.id)).size === cards.length, "Card IDs must be unique"),
   spacing: z.number().int().min(0).max(160),
-  /** Deals section arrangement: wrapping grid vs equal-width single row. */
-  layout: z.enum(["grid", "equidistant"]).default("grid"),
+  /** Deals size arrangement presets. `grid` kept for older drafts. */
+  layout: z.enum(["grid", "all-small", "equidistant", "one-big", "big-left", "big-right", "hero", "two-big"]).default("all-small"),
 }).refine((section) => section.type !== "products" || section.source !== "collection" || Boolean(section.collectionSlug), "Choose a collection");
 export const homepageSchema = z.object({
   version: z.literal(1),
@@ -47,10 +47,11 @@ type Banner = { id: string; eyebrow: string; title: string; subtitle: string; hr
 
 function section(type: HomepageConfig["sections"][number]["type"], id: string, title: string) {
   return {
-    id, type, enabled: true, title, subtitle: "", eyebrow: "", href: type === "artists" ? "/artists" : type === "occasions" ? "/occasions" : type === "deals" ? "/offers" : "/shop",
+    id, type, enabled: true, title: type === "promotion" ? "Best deals" : title, subtitle: "", eyebrow: "",
+    href: type === "artists" ? "/artists" : type === "occasions" ? "/occasions" : type === "deals" || type === "promotion" ? "/offers" : "/shop",
     buttonLabel: "See all", background: "#ffffff", textColor: "#252525", align: "left" as const,
-    columns: type === "deals" ? 4 : 3, limit: type === "artists" ? 6 : type === "deals" ? 7 : 8, source: "trending" as const,
-    selection: [], collectionSlug: "", cards: [], spacing: 40, layout: "grid" as const,
+    columns: type === "deals" ? 4 : 3, limit: type === "artists" ? 6 : type === "deals" ? 4 : 8, source: "trending" as const,
+    selection: [], collectionSlug: "", cards: [], spacing: 40, layout: (type === "deals" ? "one-big" : "all-small") as const,
   };
 }
 
@@ -59,9 +60,6 @@ const defaultDealCards = [
   { id: "deal-iphone", title: "40% Off Phone Cases", subtitle: "Artist cases that ship ready to gift.", eyebrow: "Cyber deals", image: "/deals/iphone-cases.jpg", href: "/shop" },
   { id: "deal-shower", title: "40% Off Shower Curtains", subtitle: "Turn the bath into a gallery wall.", eyebrow: "Cyber deals", image: "/deals/shower-curtains.jpg", href: "/shop" },
   { id: "deal-duvet", title: "60% Off Duvet Cover Sets & Sheet Sets", subtitle: "Soft sets for a full bedding refresh.", eyebrow: "Bedding", image: "/deals/duvet-sets.jpg", href: "/shop" },
-  { id: "deal-pillows", title: "40% Off Throw Pillows", subtitle: "Layer colour and pattern on the sofa.", eyebrow: "Living", image: "/deals/throw-pillows.jpg", href: "/shop" },
-  { id: "deal-blankets", title: "40% Off Throw Blankets", subtitle: "Cozy textiles for the colder evenings.", eyebrow: "Living", image: "/deals/throw-blankets.jpg", href: "/shop" },
-  { id: "deal-tapestries", title: "40% Off Wall Tapestries", subtitle: "Large-scale art without the heavy frame.", eyebrow: "Wall decor", image: "/deals/wall-tapestries.jpg", href: "/shop" },
 ].map((deal) => ({
   id: deal.id, eyebrow: deal.eyebrow, title: deal.title, subtitle: deal.subtitle, image: deal.image, mobileImage: "",
   alt: deal.title, href: deal.href, buttonLabel: "", showText: true, align: "left" as const, valign: "bottom" as const,
