@@ -33,12 +33,18 @@ shopRouter.get("/storefront/session", needOwner, async (req, res) => {
 
 const phone = z.string().regex(/^[0-9+\-\s]{10,15}$/, "Enter a valid mobile number");
 
+function normalizePhone(value: string) {
+  const digits = value.replace(/\D/g, "");
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
 // ───────── session (no OTP yet: find-or-create by phone or email) ─────────
 
 shopRouter.post("/session", async (req, res) => {
   const body = parse(z.object({ phone: phone.optional(), email: z.string().email().optional(), name: z.string().min(1).max(80).optional(), city: z.string().max(60).optional() }), req.body);
   if (!body.phone && !body.email) throw badRequest("Send a phone or an email");
-  const clean = body.phone?.replace(/[\s\-]/g, "");
+  const clean = body.phone ? normalizePhone(body.phone) : "";
+  if (body.phone && !/^[6-9]\d{9}$/.test(clean)) throw badRequest("Enter a valid 10-digit mobile number");
   let customer = await prisma.customer.findFirst({
     where: { OR: [...(clean ? [{ phone: clean }] : []), ...(body.email ? [{ email: body.email.toLowerCase() }] : [])] },
   });
@@ -49,17 +55,19 @@ shopRouter.post("/session", async (req, res) => {
         id: uid("c"),
         name,
         email: body.email?.toLowerCase() ?? "",
-        phone: clean ?? "",
+        phone: clean,
         city: body.city ?? "",
         referral: `${name.split(" ")[0].toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
       },
     });
+  } else if (clean && customer.phone !== clean) {
+    customer = await prisma.customer.update({ where: { id: customer.id }, data: { phone: clean } });
   }
-  // A guest cart and any guest orders for this email/browser carry over when the shopper signs in.
+  // A guest cart and any guest orders for this phone/browser carry over when the shopper signs in.
   const guest = req.header("x-guest-id");
   const guestOwner = guest ? `guest:${guest}` : undefined;
   if (guestOwner) await mergeGuest(guestOwner, customer.id);
-  await claimGuestOrders(customer.id, customer.email, guestOwner);
+  await claimGuestOrders(customer.id, customer.phone, guestOwner);
   res.json(customer);
 });
 
@@ -79,33 +87,47 @@ async function mergeGuest(guestOwner: string, customerId: string) {
   return items.length;
 }
 
-/** Attach guest checkout orders to a customer account (same email and/or same browser guest id). */
-async function claimGuestOrders(customerId: string, email: string, guestOwner?: string) {
-  const normalized = email.trim().toLowerCase();
+/** Attach guest checkout orders to a customer account (same phone and/or same browser guest id). */
+async function claimGuestOrders(customerId: string, phoneValue: string, guestOwner?: string) {
+  const normalized = normalizePhone(phoneValue);
   if (!normalized && !guestOwner) return 0;
-  const result = await prisma.order.updateMany({
-    where: {
-      OR: [
-        ...(guestOwner ? [{ ownerId: guestOwner, customerId: "guest" }] : []),
-        ...(normalized ? [{ email: normalized, customerId: "guest" }] : []),
-      ],
-    },
-    data: { customerId, ownerId: customerId },
-  });
-  return result.count;
+  let claimed = 0;
+  if (guestOwner) {
+    const byGuest = await prisma.order.updateMany({
+      where: { ownerId: guestOwner, customerId: "guest" },
+      data: { customerId, ownerId: customerId },
+    });
+    claimed += byGuest.count;
+  }
+  if (normalized) {
+    const byPhone = await prisma.order.updateMany({
+      where: {
+        customerId: "guest",
+        address: { path: ["phone"], equals: normalized },
+      },
+      data: { customerId, ownerId: customerId },
+    });
+    claimed += byPhone.count;
+  }
+  return claimed;
 }
 
-// Public order lookup for guests who left this browser: email + order id unlocks tracking.
+// Public order lookup for guests who left this browser: phone + order id unlocks tracking.
 shopRouter.post("/track-order", async (req, res) => {
   const body = parse(z.object({
     orderId: z.string().trim().min(1).max(80),
-    email: z.string().trim().email().max(254),
+    phone: z.string().trim().min(10).max(20),
   }), req.body);
+  const mobile = normalizePhone(body.phone);
+  if (!/^[6-9]\d{9}$/.test(mobile)) throw badRequest("Enter a valid 10-digit mobile number");
   const order = await prisma.order.findFirst({
-    where: { id: body.orderId, email: body.email.toLowerCase() },
+    where: {
+      id: body.orderId,
+      address: { path: ["phone"], equals: mobile },
+    },
     include: { items: true },
   });
-  if (!order) throw notFound("No order matches that email and order ID");
+  if (!order) throw notFound("No order matches that phone number and order ID");
   const tracking = await customerTracking(order.id);
   res.set("Cache-Control", "private, no-store").json({ order, tracking });
 });
@@ -342,7 +364,10 @@ shopRouter.post("/checkout/totals", async (req, res) => {
 const orderBody = totalsBody.extend({
   address: addressBody.extend({ id: z.string().optional() }),
   paymentMethod: z.enum(["online", "cod"]),
-  email: z.string().email().optional(),
+  email: z.preprocess(
+    (value) => (typeof value === "string" && !value.trim() ? undefined : value),
+    z.string().email().optional(),
+  ),
   name: z.string().min(1).max(80).optional(),
   gstInvoice: z.boolean().default(true),
   saveAddress: z.boolean().default(true),
@@ -351,12 +376,13 @@ const orderBody = totalsBody.extend({
 shopRouter.post("/orders", async (req, res) => {
   const body = parse(orderBody, req.body);
   const customer = req.customerId ? await prisma.customer.findUnique({ where: { id: req.customerId } }) : null;
-  const email = body.email ?? customer?.email;
-  if (!email) throw badRequest("An email is needed for the order receipt");
+  const email = (body.email ?? customer?.email ?? "").trim().toLowerCase();
+  const mobile = normalizePhone(body.address.phone);
+  if (!/^[6-9]\d{9}$/.test(mobile)) throw badRequest("Enter a valid 10-digit mobile number");
   const order = await placeOrder({
     ownerId: req.ownerId!,
     customerId: customer?.id,
-    address: body.address,
+    address: { ...body.address, phone: mobile },
     delivery: body.delivery,
     paymentMethod: body.paymentMethod,
     coupon: body.coupon,
@@ -368,7 +394,7 @@ shopRouter.post("/orders", async (req, res) => {
   });
   if (customer && body.saveAddress) {
     const { id: _id, ...fields } = body.address;
-    await saveCustomerAddressIfMissing(customer.id, { ...fields, label: fields.label ?? "Home" });
+    await saveCustomerAddressIfMissing(customer.id, { ...fields, phone: mobile, label: fields.label ?? "Home" });
   }
   res.status(201).json(order);
 });
