@@ -162,12 +162,26 @@ shopRouter.get("/me/export", needCustomer, async (req, res) => {
   res.json({ customer, addresses, orders, designs, wishlist, commissions: commissionRows, tickets });
 });
 
+// Detach orders from the account so they no longer appear in order history (rows kept for tax).
+shopRouter.delete("/me/orders", needCustomer, async (req, res) => {
+  const id = req.customerId!;
+  const result = await prisma.order.updateMany({
+    where: { customerId: id },
+    data: { customerId: "purged", ownerId: null, email: "", customerName: "Removed" },
+  });
+  res.json({ removed: result.count });
+});
+
 // Orders keep their rows for tax records; personal data and private uploads are removed from the account.
 shopRouter.delete("/me", needCustomer, async (req, res) => {
   const id = req.customerId!;
   const files = await prisma.upload.findMany({ where: { ownerId: id }, select: { key: true } });
   await Promise.allSettled(files.map((file) => deleteObject(file.key)));
   await prisma.$transaction([
+    prisma.order.updateMany({
+      where: { customerId: id },
+      data: { customerId: "purged", ownerId: null, email: "", customerName: "Removed" },
+    }),
     prisma.upload.deleteMany({ where: { ownerId: id } }),
     prisma.saved.deleteMany({ where: { ownerId: id } }),
     prisma.wishlistItem.deleteMany({ where: { ownerId: id } }),
