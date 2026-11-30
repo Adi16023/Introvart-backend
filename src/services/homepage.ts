@@ -15,18 +15,22 @@ const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/, "Use an alphanum
 const cardSchema = z.object({
   id, eyebrow: z.string().max(160), title: z.string().max(200), subtitle: z.string().max(2000),
   image, mobileImage: image, alt: z.string().max(300), href, buttonLabel: z.string().max(80), showText: z.boolean(),
+  align: z.enum(["left", "center", "right"]).default("left"),
+  valign: z.enum(["top", "middle", "bottom"]).default("middle"),
 });
 export const homepageSectionSchema = z.object({
-  id, type: z.enum(["hero", "links", "products", "rooms", "artists", "colours", "occasions", "collections", "recent", "promotion", "cards", "text", "benefits", "spacer"]),
+  id, type: z.enum(["hero", "links", "products", "rooms", "artists", "colours", "occasions", "collections", "recent", "promotion", "deals", "cards", "text", "benefits", "spacer"]),
   enabled: z.boolean(), title: z.string().max(200), subtitle: z.string().max(2000),
   eyebrow: z.string().max(160), href, buttonLabel: z.string().max(80),
-  background: hex, textColor: hex, align: z.enum(["left", "center"]),
+  background: hex, textColor: hex, align: z.enum(["left", "center", "right"]),
   columns: z.number().int().min(1).max(4), limit: z.number().int().min(1).max(24),
   source: z.enum(["trending", "newest", "selected", "collection"]),
   selection: z.array(z.string().min(1).max(200)).max(24).refine((ids) => new Set(ids).size === ids.length, "Selections must be unique"),
   collectionSlug: z.string().max(200), cards: z.array(cardSchema).max(12)
     .refine((cards) => new Set(cards.map((card) => card.id)).size === cards.length, "Card IDs must be unique"),
   spacing: z.number().int().min(0).max(160),
+  /** Deals section arrangement: wrapping grid vs equal-width single row. */
+  layout: z.enum(["grid", "equidistant"]).default("grid"),
 }).refine((section) => section.type !== "products" || section.source !== "collection" || Boolean(section.collectionSlug), "Choose a collection");
 export const homepageSchema = z.object({
   version: z.literal(1),
@@ -43,23 +47,39 @@ type Banner = { id: string; eyebrow: string; title: string; subtitle: string; hr
 
 function section(type: HomepageConfig["sections"][number]["type"], id: string, title: string) {
   return {
-    id, type, enabled: true, title, subtitle: "", eyebrow: "", href: type === "artists" ? "/artists" : type === "occasions" ? "/occasions" : "/shop",
+    id, type, enabled: true, title, subtitle: "", eyebrow: "", href: type === "artists" ? "/artists" : type === "occasions" ? "/occasions" : type === "deals" ? "/offers" : "/shop",
     buttonLabel: "See all", background: "#ffffff", textColor: "#252525", align: "left" as const,
-    columns: 3, limit: type === "artists" ? 6 : 8, source: "trending" as const, selection: [], collectionSlug: "", cards: [], spacing: 40,
+    columns: type === "deals" ? 4 : 3, limit: type === "artists" ? 6 : type === "deals" ? 7 : 8, source: "trending" as const,
+    selection: [], collectionSlug: "", cards: [], spacing: 40, layout: "grid" as const,
   };
 }
+
+const defaultDealCards = [
+  { id: "deal-wall-art", title: "40% Off Wall Art", subtitle: "Prints, canvases and frames for every wall.", eyebrow: "Cyber deals", image: "/deals/wall-art.webp", href: "/shop" },
+  { id: "deal-iphone", title: "40% Off Phone Cases", subtitle: "Artist cases that ship ready to gift.", eyebrow: "Cyber deals", image: "/deals/iphone-cases.jpg", href: "/shop" },
+  { id: "deal-shower", title: "40% Off Shower Curtains", subtitle: "Turn the bath into a gallery wall.", eyebrow: "Cyber deals", image: "/deals/shower-curtains.jpg", href: "/shop" },
+  { id: "deal-duvet", title: "60% Off Duvet Cover Sets & Sheet Sets", subtitle: "Soft sets for a full bedding refresh.", eyebrow: "Bedding", image: "/deals/duvet-sets.jpg", href: "/shop" },
+  { id: "deal-pillows", title: "40% Off Throw Pillows", subtitle: "Layer colour and pattern on the sofa.", eyebrow: "Living", image: "/deals/throw-pillows.jpg", href: "/shop" },
+  { id: "deal-blankets", title: "40% Off Throw Blankets", subtitle: "Cozy textiles for the colder evenings.", eyebrow: "Living", image: "/deals/throw-blankets.jpg", href: "/shop" },
+  { id: "deal-tapestries", title: "40% Off Wall Tapestries", subtitle: "Large-scale art without the heavy frame.", eyebrow: "Wall decor", image: "/deals/wall-tapestries.jpg", href: "/shop" },
+].map((deal) => ({
+  id: deal.id, eyebrow: deal.eyebrow, title: deal.title, subtitle: deal.subtitle, image: deal.image, mobileImage: "",
+  alt: deal.title, href: deal.href, buttonLabel: "", showText: true, align: "left" as const, valign: "bottom" as const,
+}));
 
 export function defaultHomepage(banners: Banner[]): HomepageConfig {
   return {
     version: 1, sections: [
       { ...section("hero", "hero", "Hero banners"), spacing: 20, cards: banners.slice(0, 3).map((banner, index) => ({
         ...banner, image: index === 0 ? "/seasonal-home-banner.jpeg" : banner.href === "/custom-print" ? "/custom-photograph-banner.jpeg" : banner.image,
-        mobileImage: "", alt: banner.title, buttonLabel: "", showText: index !== 0,
+        mobileImage: "", alt: banner.title, buttonLabel: "", showText: index !== 0, align: "left" as const, valign: "middle" as const,
       })) },
       { ...section("links", "links", "Quick links"), limit: 7, spacing: 20 }, { ...section("products", "trending", "Trending now"), spacing: 32 },
-      { ...section("rooms", "rooms", "Shop by room"), limit: 6 }, section("artists", "artists", "Artists to follow"),
+      { ...section("rooms", "rooms", "Shop by room"), limit: 6 },
+      { ...section("deals", "deals", "Best deals"), cards: defaultDealCards },
+      section("artists", "artists", "Artists to follow"),
       { ...section("products", "newest", "Fresh from the studios"), source: "newest" },
-      { ...section("colours", "colours", "Shop by colour"), limit: 6 }, { ...section("occasions", "occasions", "Occasions"), limit: 4, columns: 4 },
+      { ...section("colours", "colours", "Shop by colour"), limit: 6 }, { ...section("occasions", "occasions", "Shop by occasion"), limit: 7, columns: 4 },
       section("recent", "recent", "Recently viewed"),
     ],
   };
