@@ -69,7 +69,7 @@ export const DEFAULT_FOOTER: FooterConfig = {
         { title: "Track order", href: "/account/track" },
         { title: "Shipping", href: "/policies/shipping" },
         { title: "Returns", href: "/policies/returns" },
-        { title: "Journal", href: "/blog" },
+        { title: "Blogs", href: "/blog" },
       ],
     },
     {

@@ -77,6 +77,7 @@ adminContentRouter.get("/cms/menu", needAdmin("cms"), async (_req, res) => {
 
 adminContentRouter.put("/cms/menu", needAdmin("cms"), async (req, res) => {
   const menu = await saveMenu(req, parse(menuSchema, req.body));
+  invalidateStorefrontHome();
   await audit(prisma, actorLabel(req), "Updated storefront menu settings");
   res.json(menu);
 });
@@ -85,6 +86,7 @@ adminContentRouter.post("/cms/banners", needAdmin("cms"), async (req, res) => {
   const body = parse(bannerBody, req.body);
   const image = body.image ? await resolveOne(req, body.image, ["cms"]) : "";
   const banner = await prisma.banner.create({ data: { id: uid("b"), ...body, image } });
+  invalidateStorefrontHome();
   await audit(prisma, actorLabel(req), `Created banner "${banner.title}"`);
   res.status(201).json(banner);
 });
@@ -93,12 +95,14 @@ adminContentRouter.patch("/cms/banners/:id", needAdmin("cms"), async (req, res) 
   const body = parse(bannerBody.partial(), req.body);
   if (body.image) body.image = await resolveOne(req, body.image, ["cms"]);
   const banner = await prisma.banner.update({ where: { id: param(req, "id") }, data: body });
+  invalidateStorefrontHome();
   await audit(prisma, actorLabel(req), `Updated banner "${banner.title}"`);
   res.json(banner);
 });
 
 adminContentRouter.delete("/cms/banners/:id", needAdmin("cms"), async (req, res) => {
   await prisma.banner.delete({ where: { id: param(req, "id") } });
+  invalidateStorefrontHome();
   await audit(prisma, actorLabel(req), `Deleted banner ${param(req, "id")}`);
   res.status(204).end();
 });
@@ -335,6 +339,7 @@ adminContentRouter.get("/cms/announcement", needAdmin("cms"), async (_req, res) 
 
 adminContentRouter.put("/cms/announcement", needAdmin("cms"), async (req, res) => {
   const saved = await saveAnnouncement(parse(announcementSchema, req.body));
+  invalidateStorefrontHome();
   await audit(prisma, actorLabel(req), "Updated announcement bar");
   res.json(saved);
 });
@@ -356,6 +361,7 @@ adminContentRouter.get("/cms/search", needAdmin("cms"), async (_req, res) => {
 
 adminContentRouter.put("/cms/search", needAdmin("cms"), async (req, res) => {
   const saved = await saveSearchSettings(parse(searchSettingsSchema, req.body));
+  invalidateStorefrontHome();
   await audit(prisma, actorLabel(req), "Updated search bar settings");
   res.json(saved);
 });
