@@ -5,6 +5,7 @@ import { badRequest, conflict, forbidden, notFound, param, parse, slugify, uid }
 import { needCreator, staffGate } from "../lib/identity";
 import { ensureDispatchAwb } from "../services/shipping";
 import { resolveOne } from "../lib/media";
+import { canonicalMediaUrl } from "../lib/storage";
 import { audit } from "../services/audit";
 import { commissions } from "../services/commissions";
 import { ledgerFor } from "../services/earnings";
@@ -22,8 +23,17 @@ creatorRouter.use(staffGate, needCreator);
 
 // ───────── profile and KYC ─────────
 
+function presentCreator(artist: { cover: string; portrait: string } & Record<string, unknown>) {
+  return {
+    ...artist,
+    cover: artist.cover ? canonicalMediaUrl(artist.cover) : "",
+    portrait: artist.portrait ? canonicalMediaUrl(artist.portrait) : "",
+  };
+}
+
 creatorRouter.get("/me", async (req, res) => {
-  res.json(await prisma.artist.findUnique({ where: { id: req.creatorId } }));
+  const artist = await prisma.artist.findUnique({ where: { id: req.creatorId } });
+  res.json(artist ? presentCreator(artist) : artist);
 });
 
 creatorRouter.patch("/profile", async (req, res) => {
@@ -50,7 +60,7 @@ creatorRouter.patch("/profile", async (req, res) => {
   const data = { ...body };
   if (body.cover) data.cover = await resolveOne(req, body.cover, ["creator-profile"], "cover");
   if (body.portrait) data.portrait = await resolveOne(req, body.portrait, ["creator-profile"], "portrait");
-  res.json(await prisma.artist.update({ where: { id: req.creatorId }, data }));
+  res.json(presentCreator(await prisma.artist.update({ where: { id: req.creatorId }, data })));
 });
 
 creatorRouter.put("/kyc", async (req, res) => {

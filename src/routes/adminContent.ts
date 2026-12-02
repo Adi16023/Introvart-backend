@@ -9,6 +9,7 @@ import { audit } from "../services/audit";
 import { loadMenu, menuSchema, saveMenu } from "../services/menu";
 import { analyticsOverview } from "../services/analytics";
 import { announcementSchema, loadAnnouncement, saveAnnouncement } from "../services/announcement";
+import { footerSchema, loadFooter, saveFooter } from "../services/footer";
 import { loadSearchSettings, saveSearchSettings, searchSettingsSchema } from "../services/searchSettings";
 import { loadPromoPopup, promoPopupSchema, savePromoPopup } from "../services/promoPopup";
 import { commissions } from "../services/commissions";
@@ -335,6 +336,17 @@ adminContentRouter.get("/cms/announcement", needAdmin("cms"), async (_req, res) 
 adminContentRouter.put("/cms/announcement", needAdmin("cms"), async (req, res) => {
   const saved = await saveAnnouncement(parse(announcementSchema, req.body));
   await audit(prisma, actorLabel(req), "Updated announcement bar");
+  res.json(saved);
+});
+
+adminContentRouter.get("/cms/footer", needAdmin("cms"), async (_req, res) => {
+  res.json(await loadFooter());
+});
+
+adminContentRouter.put("/cms/footer", needAdmin("cms"), async (req, res) => {
+  const saved = await saveFooter(parse(footerSchema, req.body));
+  invalidateStorefrontHome();
+  await audit(prisma, actorLabel(req), "Updated storefront footer");
   res.json(saved);
 });
 

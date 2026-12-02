@@ -5,6 +5,7 @@ import { notFound, param, parse, uid } from "../lib/http";
 import { canonicalMediaUrl } from "../lib/storage";
 import { loadMenu } from "../services/menu";
 import { loadAnnouncement } from "../services/announcement";
+import { loadFooter, newsletterSchema, subscribeNewsletter } from "../services/footer";
 import { loadPromoPopup } from "../services/promoPopup";
 import { loadSearchSettings } from "../services/searchSettings";
 import { cashfreeConfigured } from "../services/cashfree";
@@ -53,7 +54,9 @@ const publicArtist = (artist: {
   id: string; slug: string; name: string; city: string; bio: string; cover: string; portrait: string; verified: boolean;
   styles: string[]; social: string; commissionEnabled: boolean; mediums: string[]; priceFrom: number; turnaround: string; slots: number;
 }) => ({
-  id: artist.id, slug: artist.slug, name: artist.name, city: artist.city, bio: artist.bio, cover: artist.cover, portrait: artist.portrait,
+  id: artist.id, slug: artist.slug, name: artist.name, city: artist.city, bio: artist.bio,
+  cover: artist.cover ? canonicalMediaUrl(artist.cover) : "",
+  portrait: artist.portrait ? canonicalMediaUrl(artist.portrait) : "",
   verified: artist.verified, styles: artist.styles, social: artist.social, commissionEnabled: artist.commissionEnabled,
   mediums: artist.mediums, priceFrom: artist.priceFrom, turnaround: artist.turnaround, slots: artist.slots,
 });
@@ -80,7 +83,7 @@ publicRouter.get("/home", async (_req, res) => {
     prisma.product.findMany({ where: { status: "approved", fulfilment: { not: "commission" } }, orderBy: { createdAt: "desc" }, take: 8, include: { artist: artistSelect, ...productInclude } }),
   ]);
   res.json({
-    banners,
+    banners: banners.map((banner) => ({ ...banner, image: banner.image ? canonicalMediaUrl(banner.image) : "" })),
     collections: collections.map((collection) => ({
       ...collection,
       image: canonicalMediaUrl(collection.image),
@@ -195,6 +198,15 @@ publicRouter.get("/menu", async (_req, res) => {
 
 publicRouter.get("/announcement", async (_req, res) => {
   res.json(await loadAnnouncement());
+});
+
+publicRouter.get("/footer", async (_req, res) => {
+  res.json(await loadFooter());
+});
+
+publicRouter.post("/newsletter", async (req, res) => {
+  const { email } = parse(newsletterSchema, req.body);
+  res.status(201).json(await subscribeNewsletter(email));
 });
 
 publicRouter.get("/promo-popup", async (_req, res) => {

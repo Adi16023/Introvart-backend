@@ -1,5 +1,6 @@
 import type { Artist, Product } from "@prisma/client";
 import { prisma } from "../lib/db";
+import { canonicalMediaUrl } from "../lib/storage";
 import { fromPrice, loadConfig, type PricingConfig } from "./pricing";
 import { productImageSchema, productInclude } from "./products";
 import type { ProductVariant } from "@prisma/client";
@@ -37,8 +38,18 @@ export type ProductWithArtist = Product & { artist: ArtistCard; variants?: Produ
 export function present(config: PricingConfig, product: ProductWithArtist) {
   const { boostedUntil: _boost, ...artist } = product.artist;
   const { sourceRows: _source, ...publicProduct } = product;
-  const images = productImageSchema.array().parse(product.images);
-  return { ...publicProduct, images, artist, fromPrice: fromPrice(config, product) };
+  const images = productImageSchema.array().parse(product.images).map((image) => ({
+    ...image,
+    src: canonicalMediaUrl(image.src),
+  }));
+  return {
+    ...publicProduct,
+    image: product.image ? canonicalMediaUrl(product.image) : "",
+    roomImage: product.roomImage ? canonicalMediaUrl(product.roomImage) : product.roomImage,
+    images,
+    artist,
+    fromPrice: fromPrice(config, product),
+  };
 }
 
 export type CatalogQuery = {

@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/db";
 import { canonicalMediaUrl } from "../lib/storage";
 import { loadAnnouncement } from "./announcement";
+import { loadFooter } from "./footer";
 import { loadMenu } from "./menu";
 import { fromPrice, loadConfig, type PricingConfig } from "./pricing";
 import { productImageSchema } from "./products";
@@ -34,7 +35,11 @@ function card(config: PricingConfig, product: Prisma.ProductGetPayload<{ select:
       : null;
   return {
     ...summary,
-    images: productImageSchema.array().parse(images).slice(0, 2),
+    image: summary.image ? canonicalMediaUrl(summary.image) : "",
+    images: productImageSchema.array().parse(images).slice(0, 2).map((image) => ({
+      ...image,
+      src: canonicalMediaUrl(image.src),
+    })),
     fromPrice: selling,
     compareAtFromPrice,
     defaultVariantId: variants[0]?.id,
@@ -43,7 +48,7 @@ function card(config: PricingConfig, product: Prisma.ProductGetPayload<{ select:
 }
 
 async function buildStorefrontHome() {
-  const [settings, banners, collections, occasions, artists, trending, newest, menu, announcement, searchSettings, promoPopup, payments] = await Promise.all([
+  const [settings, banners, collections, occasions, artists, trending, newest, menu, announcement, footer, searchSettings, promoPopup, payments] = await Promise.all([
     loadConfig(),
     prisma.banner.findMany({ where: { active: true }, orderBy: { sort: "asc" }, take: 3 }),
     prisma.collection.findMany({
@@ -57,12 +62,13 @@ async function buildStorefrontHome() {
     prisma.occasion.findMany({ orderBy: { sort: "asc" } }),
     prisma.artist.findMany({
       where: { verified: true, suspended: false }, orderBy: { name: "asc" }, take: 6,
-      select: { id: true, slug: true, name: true, city: true, portrait: true },
+      select: { id: true, slug: true, name: true, city: true, portrait: true, cover: true },
     }),
     prisma.product.findMany({ where: visibleProducts, orderBy: [{ reviewCount: "desc" }, { id: "asc" }], take: 8, select: cardSelect }),
     prisma.product.findMany({ where: visibleProducts, orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 8, select: cardSelect }),
     loadMenu(),
     loadAnnouncement(),
+    loadFooter(),
     loadSearchSettings(),
     loadPromoPopup(),
     loadPaymentSettings(),
@@ -85,21 +91,28 @@ async function buildStorefrontHome() {
   return {
     config: { ...config, codEnabled: payments.codEnabled, onlinePayments: cashfreeConfigured() },
     colours, rooms: allRooms, partnerName,
-    banners,
+    banners: banners.map((banner) => ({ ...banner, image: banner.image ? canonicalMediaUrl(banner.image) : "" })),
     collections: collections.map((item) => ({ ...item, image: canonicalMediaUrl(item.image), bannerImage: canonicalMediaUrl(item.bannerImage) })),
     occasions,
-    artists,
+    artists: artists.map((artist) => ({
+      ...artist,
+      portrait: artist.portrait ? canonicalMediaUrl(artist.portrait) : "",
+      cover: artist.cover ? canonicalMediaUrl(artist.cover) : "",
+    })),
     trending: trending.map((product) => card(config, product)),
     newest: newest.map((product) => card(config, product)),
-    roomHighlights: rooms.map((name) => roomRows.find((room) => room.name === name) ?? { name, count: 0, image: "" }),
-    menu, announcement, searchSettings, promoPopup, homepage, ...content,
+    roomHighlights: rooms.map((name) => {
+      const row = roomRows.find((room) => room.name === name) ?? { name, count: 0, image: "" };
+      return { ...row, image: row.image ? canonicalMediaUrl(row.image) : "" };
+    }),
+    menu, announcement, footer, searchSettings, promoPopup, homepage, ...content,
   };
 }
 
 export async function loadHomepageContent(homepage: HomepageConfig, config?: PricingConfig) {
   const pricing = config ?? await loadConfig();
   const sectionProducts: Record<string, ReturnType<typeof card>[]> = {};
-  const sectionArtists: Record<string, { id: string; slug: string; name: string; city: string; portrait: string }[]> = {};
+  const sectionArtists: Record<string, { id: string; slug: string; name: string; city: string; portrait: string; cover?: string }[]> = {};
   await Promise.all(homepage.sections.filter((section) => section.enabled).map(async (section) => {
     if (section.type === "products" && (["selected", "collection"].includes(section.source) || section.limit > 8)) {
       if (section.source === "trending" || section.source === "newest") {
@@ -125,9 +138,14 @@ export async function loadHomepageContent(homepage: HomepageConfig, config?: Pri
       const artists = await prisma.artist.findMany({
         where: { ...(section.selection.length ? { id: { in: section.selection } } : {}), verified: true, suspended: false },
         orderBy: { name: "asc" }, take: section.selection.length ? undefined : section.limit,
-        select: { id: true, slug: true, name: true, city: true, portrait: true },
+        select: { id: true, slug: true, name: true, city: true, portrait: true, cover: true },
       });
-      sectionArtists[section.id] = (section.selection.length ? section.selection.flatMap((id) => artists.filter((artist) => artist.id === id)) : artists).slice(0, section.limit);
+      const presented = artists.map((artist) => ({
+        ...artist,
+        portrait: artist.portrait ? canonicalMediaUrl(artist.portrait) : "",
+        cover: artist.cover ? canonicalMediaUrl(artist.cover) : "",
+      }));
+      sectionArtists[section.id] = (section.selection.length ? section.selection.flatMap((id) => presented.filter((artist) => artist.id === id)) : presented).slice(0, section.limit);
     }
   }));
   return { sectionProducts, sectionArtists };
