@@ -891,7 +891,7 @@ export const seed: AppState = {
       eyebrow: "Custom",
       title: "Send a photograph. Get it back as a print.",
       subtitle: "We check the file, you pick the size and the frame, Presshouse prints it in Bhiwandi.",
-      href: "/custom-print",
+      href: "/art/custom-print",
       image: img("photo-1490750967868-88aa4486c946"),
     },
   ],

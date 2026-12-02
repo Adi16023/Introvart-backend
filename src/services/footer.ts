@@ -54,7 +54,7 @@ export const DEFAULT_FOOTER: FooterConfig = {
       title: "Shop",
       links: [
         { title: "All art", href: "/shop" },
-        { title: "Custom print", href: "/custom-print" },
+        { title: "Custom print", href: "/art/custom-print" },
         { title: "Gallery wall", href: "/gallery-wall" },
         { title: "Room preview", href: "/room-preview" },
         { title: "Originals", href: "/original" },

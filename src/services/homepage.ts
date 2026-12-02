@@ -75,7 +75,7 @@ export function defaultHomepage(banners: Banner[]): HomepageConfig {
   return {
     version: 1, sections: [
       { ...section("hero", "hero", "Hero banners"), spacing: 20, cards: banners.slice(0, 3).map((banner, index) => ({
-        ...banner, image: index === 0 ? "/seasonal-home-banner.jpeg" : banner.href === "/custom-print" ? "/custom-photograph-banner.jpeg" : banner.image,
+        ...banner, image: index === 0 ? "/seasonal-home-banner.jpeg" : (banner.href === "/art/custom-print" || banner.href === "/custom-print") ? "/custom-photograph-banner.jpeg" : banner.image,
         mobileImage: "", alt: banner.title, buttonLabel: "", showText: index !== 0, align: "left" as const, valign: "middle" as const,
       })) },
       { ...section("links", "links", "Quick links"), limit: 7, spacing: 20 }, { ...section("products", "trending", "Trending now"), spacing: 32 },
