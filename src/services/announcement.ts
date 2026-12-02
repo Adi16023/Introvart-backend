@@ -26,6 +26,8 @@ export const ANNOUNCEMENT_ICON_IDS = [
 
 export const announcementSchema = z.object({
   enabled: z.boolean(),
+  /** When false, the storefront bar stays still (no marquee). */
+  scrolling: z.boolean().default(true),
   speed: z.enum(["slow", "normal", "fast"]),
   pauseOnHover: z.boolean(),
   background: hex,
@@ -62,6 +64,7 @@ function normalizeAnnouncement(value: unknown): Announcement | null {
     : [];
   const fallback = announcementSchema.safeParse({
     enabled: typeof raw.enabled === "boolean" ? raw.enabled : true,
+    scrolling: typeof raw.scrolling === "boolean" ? raw.scrolling : true,
     speed: raw.speed === "slow" || raw.speed === "fast" || raw.speed === "normal" ? raw.speed : "normal",
     pauseOnHover: typeof raw.pauseOnHover === "boolean" ? raw.pauseOnHover : true,
     background: typeof raw.background === "string" ? raw.background : "#d14327",
@@ -80,6 +83,7 @@ async function defaultAnnouncement(): Promise<Announcement> {
     : "";
   return {
     enabled: true,
+    scrolling: true,
     speed: "normal",
     pauseOnHover: true,
     background: "#d14327",
