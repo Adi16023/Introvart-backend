@@ -55,10 +55,11 @@ export const productSchema = z.object({
   giftCard: z.boolean().default(false),
   seoTitle: z.string().max(500).default(""),
   seoDescription: z.string().max(2000).default(""),
-  fulfilment: z.enum(["platform_pod", "seller_fulfilled", "original", "personalized"]).default("platform_pod"),
+  fulfilment: z.enum(["platform_pod", "seller_fulfilled", "original", "personalized", "custom_print"]).default("platform_pod"),
   options: z.array(optionSchema).max(3).default([]),
   images: z.array(productImageSchema).max(100),
-  variants: z.array(variantSchema).min(1).max(200),
+  // Seeded POD / custom-print listings can ship without a variant matrix and use config pricing.
+  variants: z.array(variantSchema).max(200).default([]),
   metafields: z.record(z.string(), z.string()).default({}),
   googleShopping: z.record(z.string(), z.string()).default({}),
   sourceRows: z.array(z.record(z.string(), z.string())).max(1000).default([]),
@@ -156,7 +157,9 @@ function productData(input: ProductInput, artistId: string, specs: ProductSpec[]
     status: input.published && input.catalogStatus === "active" ? "approved" : "draft",
     giftCard: input.giftCard, seoTitle: input.seoTitle, seoDescription: input.seoDescription,
     fulfilment: input.fulfilment, stock: null,
-    basePrice: Math.floor(Math.min(...input.variants.map((variant) => variant.price))),
+    basePrice: input.variants.length
+      ? Math.floor(Math.min(...input.variants.map((variant) => variant.price)))
+      : 0,
     colours: (input.metafields["Color (product.metafields.shopify.color-pattern)"] || "").split(";").map((value) => value.trim()).filter(Boolean),
     rooms: [], occasions: [], orientation: ["portrait", "landscape", "square"].includes(orientation) ? orientation : "portrait",
     options: json(input.options), metafields: json(input.metafields), googleShopping: json(input.googleShopping), sourceRows: json(input.sourceRows),

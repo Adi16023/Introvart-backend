@@ -268,11 +268,16 @@ shopRouter.post("/cart/items", async (req, res) => {
       const missing = fields.find((field) => !body.personalization?.[field.key]?.trim());
       if (missing) throw badRequest(`${missing.label} is required`);
     }
+    let image = product.image;
+    if (product.fulfilment === "custom_print") {
+      if (!body.image) throw badRequest("Custom print items need an uploaded photograph");
+      image = await resolveOne(req, body.image, ["custom-print"]);
+    }
     data = {
       productId: product.id,
       title: body.title ?? product.title,
-      artistName: product.artist.name,
-      image: product.image,
+      artistName: body.artistName ?? product.artist.name,
+      image,
       fulfilment: product.fulfilment,
     };
   } else {
