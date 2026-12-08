@@ -6,7 +6,7 @@ import { productImageSchema, productInclude } from "./products";
 import type { ProductVariant } from "@prisma/client";
 import { variantAvailable } from "./product-variants";
 import { shopifyConfigured } from "./shopify/client";
-import { shopifyListProducts } from "./shopify/catalog-read";
+import { shopifyListProducts, shopifyProductsInCollection } from "./shopify/catalog-read";
 
 function edit(a: string, b: string) {
   if (Math.abs(a.length - b.length) > 1 || a.length > 12) return 2;
@@ -88,6 +88,14 @@ const artistSelect = { select: { id: true, slug: true, name: true, city: true, v
 
 export async function listProducts(query: CatalogQuery) {
   if (shopifyConfigured()) {
+    if (query.mode === "collection" && query.value) {
+      return shopifyProductsInCollection(query.value, {
+        page: query.page,
+        limit: query.limit,
+        q: query.q,
+        sort: query.sort,
+      });
+    }
     const shopify = await shopifyListProducts({
       q: query.q,
       page: query.page,

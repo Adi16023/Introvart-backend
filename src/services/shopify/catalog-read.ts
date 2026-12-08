@@ -226,6 +226,39 @@ export async function shopifyProductByHandle(handle: string) {
   return mapProduct(product, artist);
 }
 
+function presentCollection(
+  collection: {
+    id: string;
+    handle: string;
+    title: string;
+    description: string;
+    image?: { url: string } | null;
+    products: { nodes: { id: string; handle: string }[] | ShopifyProduct[] };
+  },
+  index = 0,
+) {
+  return {
+    slug: collection.handle,
+    title: collection.title,
+    lede: collection.description || "",
+    ids: collection.products.nodes.map((product) => numericIdFromGid(product.id) || ("handle" in product ? product.handle : "")),
+    image: collection.image?.url || "",
+    menuPlacement: "collections" as const,
+    pageSectionMode: "off" as const,
+    bannerEyebrow: "",
+    bannerTitle: "",
+    bannerSubtitle: "",
+    bannerHref: "",
+    bannerButtonLabel: "",
+    bannerImage: "",
+    relatedTitle: "More collections",
+    relatedCollectionSlugs: [] as string[],
+    createdAt: new Date().toISOString(),
+    sort: index,
+    shopifyCollectionId: numericIdFromGid(collection.id),
+  };
+}
+
 export async function shopifyListCollections() {
   if (!shopifyConfigured()) return null;
   const data = await shopifyAdminGraphql<{
@@ -248,29 +281,76 @@ export async function shopifyListCollections() {
       }
     }
   }`);
-  return data.collections.nodes.map((collection, index) => ({
-    slug: collection.handle,
-    title: collection.title,
-    lede: collection.description || "",
-    ids: collection.products.nodes.map((product) => numericIdFromGid(product.id) || product.handle),
-    image: collection.image?.url || "",
-    menuPlacement: "collections" as const,
-    pageSectionMode: "off" as const,
-    bannerEyebrow: "",
-    bannerTitle: "",
-    bannerSubtitle: "",
-    bannerHref: "",
-    bannerButtonLabel: "",
-    bannerImage: "",
-    relatedTitle: "More collections",
-    relatedCollectionSlugs: [] as string[],
-    createdAt: new Date().toISOString(),
-    sort: index,
-    shopifyCollectionId: numericIdFromGid(collection.id),
-  }));
+  // Skip Shopify's default Home page collection from storefront menus unless it has a real handle we want.
+  return data.collections.nodes
+    .filter((collection) => collection.handle !== "frontpage")
+    .map((collection, index) => presentCollection(collection, index));
 }
 
+/** Strict: only ACTIVE products Shopify has attached to this collection. */
 export async function shopifyCollectionByHandle(handle: string) {
-  const all = await shopifyListCollections();
-  return all?.find((collection) => collection.slug === handle) ?? null;
+  if (!shopifyConfigured()) return null;
+  const data = await shopifyAdminGraphql<{
+    collectionByHandle: {
+      id: string;
+      handle: string;
+      title: string;
+      description: string;
+      image?: { url: string } | null;
+      products: { nodes: ShopifyProduct[] };
+    } | null;
+  }>(
+    `query($handle: String!) {
+      collectionByHandle(handle: $handle) {
+        id handle title description
+        image { url }
+        products(first: 100) {
+          nodes { ${PRODUCT_FIELDS} }
+        }
+      }
+    }`,
+    { handle },
+  );
+  const collection = data.collectionByHandle;
+  if (!collection) return null;
+
+  const active = collection.products.nodes.filter((product) => product.status === "ACTIVE");
+  const products = [];
+  for (const product of active) {
+    const artist = await artistLookup(product.metafieldArtist?.value ?? null, product.vendor);
+    products.push(mapProduct(product, artist));
+  }
+
+  return {
+    ...presentCollection({ ...collection, products: { nodes: active } }),
+    products,
+  };
+}
+
+/** Products that belong only to the given Shopify collection handle. */
+export async function shopifyProductsInCollection(handle: string, input: { page: number; limit: number; q?: string; sort?: string }) {
+  const collection = await shopifyCollectionByHandle(handle);
+  if (!collection) return { total: 0, page: input.page, limit: input.limit, items: [] as Awaited<ReturnType<typeof mapProduct>>[] };
+
+  let items = collection.products;
+  if (input.q?.trim()) {
+    const q = input.q.trim().toLowerCase();
+    items = items.filter((product) =>
+      product.title.toLowerCase().includes(q)
+      || product.slug.toLowerCase().includes(q)
+      || product.artist.name.toLowerCase().includes(q)
+      || product.tags.some((tag) => tag.toLowerCase().includes(q)),
+    );
+  }
+  if (input.sort === "price-asc") items = [...items].sort((a, b) => a.fromPrice - b.fromPrice);
+  if (input.sort === "price-desc") items = [...items].sort((a, b) => b.fromPrice - a.fromPrice);
+  if (input.sort === "newest") items = [...items].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+
+  const start = (input.page - 1) * input.limit;
+  return {
+    total: items.length,
+    page: input.page,
+    limit: input.limit,
+    items: items.slice(start, start + input.limit),
+  };
 }

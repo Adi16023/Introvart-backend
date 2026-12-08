@@ -17,7 +17,7 @@ import { productInclude } from "../services/products";
 import { selectedVariant } from "../services/product-variants";
 import { loadStorefrontHome } from "../services/storefront";
 import { shopifyConfigured } from "../services/shopify/client";
-import { shopifyProductByHandle, shopifyListProducts, shopifyListCollections, shopifyCollectionByHandle } from "../services/shopify/catalog-read";
+import { shopifyProductByHandle, shopifyListCollections, shopifyCollectionByHandle } from "../services/shopify/catalog-read";
 
 export const publicRouter = Router();
 
@@ -255,10 +255,8 @@ publicRouter.get("/collections/:slug", async (req, res) => {
   if (shopifyConfigured()) {
     const collection = await shopifyCollectionByHandle(param(req, "slug"));
     if (collection) {
-      const listed = await shopifyListProducts({ page: 1, limit: 100 });
-      const idSet = new Set(collection.ids);
-      const products = (listed?.items ?? []).filter((item) => idSet.has(String(item.id)) || idSet.has(item.slug));
-      return void res.json({ ...collection, products });
+      // Strict membership: only products Shopify attached to this collection.
+      return void res.json(collection);
     }
   }
   const collection = await prisma.collection.findUnique({ where: { slug: param(req, "slug") } });

@@ -12,7 +12,7 @@ import { loadPaymentSettings } from "./paymentSettings";
 import { cashfreeConfigured } from "./cashfree";
 import { loadHomepage, type HomepageConfig } from "./homepage";
 import { shopifyConfigured } from "./shopify/client";
-import { shopifyListProducts, shopifyListCollections } from "./shopify/catalog-read";
+import { shopifyListProducts, shopifyListCollections, shopifyProductsInCollection } from "./shopify/catalog-read";
 
 const cardSelect = {
   id: true, slug: true, title: true, image: true, images: true,
@@ -180,6 +180,31 @@ export async function loadHomepageContent(homepage: HomepageConfig, config?: Pri
           select: cardSelect, take: section.limit,
         });
         sectionProducts[section.id] = products.map((product) => card(pricing, product));
+        return;
+      }
+      if (section.source === "collection" && shopifyConfigured() && section.collectionSlug) {
+        const fromShopify = await shopifyProductsInCollection(section.collectionSlug, {
+          page: 1,
+          limit: section.limit,
+        });
+        sectionProducts[section.id] = fromShopify.items.slice(0, section.limit).map((product) => ({
+          id: String(product.id),
+          slug: product.slug,
+          title: product.title,
+          image: product.image,
+          images: product.images,
+          fulfilment: product.fulfilment,
+          stock: product.stock,
+          rating: product.rating,
+          reviewCount: product.reviewCount,
+          giftCard: product.giftCard,
+          createdAt: new Date(product.createdAt || Date.now()),
+          fromPrice: product.fromPrice,
+          compareAtFromPrice: product.variants?.[0]?.compareAtPrice ?? null,
+          defaultVariantId: product.variants?.[0]?.id,
+          needsPersonalization: product.fulfilment === "personalized",
+          artist: { id: product.artist.id, name: product.artist.name },
+        }));
         return;
       }
       const ids = section.source === "collection"
