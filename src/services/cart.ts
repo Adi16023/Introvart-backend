@@ -3,6 +3,8 @@ import type { Db } from "../lib/db";
 import { couponDiscount, pincodeInfo, unitPrice, type PricingConfig } from "./pricing";
 import { loadPaymentSettings } from "./paymentSettings";
 import { variantAvailable, variantLabel } from "./product-variants";
+import { discountBadgeFromTags, shopifyDiscountBadgesByProductId } from "./shopify/discounts";
+import { shopifyConfigured } from "./shopify/client";
 
 export type PricedLine = CartItem & {
   unitPrice: number;
@@ -11,7 +13,18 @@ export type PricedLine = CartItem & {
   problem: string | null;
   variant: ProductVariant | null;
   variantTitle: string | null;
+  /** Automatic Shopify discount on this line (not a manually entered code). */
+  discountLabel?: string | null;
+  discountPercent?: number | null;
 };
+
+function percentFromLabel(label: string | null | undefined): number | null {
+  if (!label) return null;
+  const match = label.match(/(\d+)\s*%/);
+  if (!match) return null;
+  const value = Number(match[1]);
+  return Number.isFinite(value) && value > 0 && value < 100 ? value : null;
+}
 
 export async function loadPricedCart(db: Db, ownerId: string, config: PricingConfig) {
   const items = await db.cartItem.findMany({ where: { ownerId }, orderBy: { createdAt: "asc" } });
@@ -19,10 +32,24 @@ export async function loadPricedCart(db: Db, ownerId: string, config: PricingCon
   const products = ids.length
     ? await db.product.findMany({
         where: { id: { in: ids } },
-        select: { id: true, slug: true, stock: true, status: true, artistId: true, fulfilment: true, basePrice: true, priceFactor: true, personalization: true, variants: true },
+        select: {
+          id: true,
+          slug: true,
+          stock: true,
+          status: true,
+          artistId: true,
+          fulfilment: true,
+          basePrice: true,
+          priceFactor: true,
+          personalization: true,
+          variants: true,
+          shopifyProductId: true,
+          tags: true,
+        },
       })
     : [];
   const byId = new Map(products.map((product) => [product.id, product]));
+  const discountBadges = shopifyConfigured() ? await shopifyDiscountBadgesByProductId() : new Map<string, string>();
 
   const lines: PricedLine[] = items.map((item) => {
     const product = item.productId ? byId.get(item.productId) ?? null : null;
@@ -45,6 +72,10 @@ export async function loadPricedCart(db: Db, ownerId: string, config: PricingCon
     else if (product && product.stock !== null && product.stock < item.quantity) {
       problem = product.stock === 0 ? `${item.title} is sold out` : `Only ${product.stock} of ${item.title} left`;
     }
+    const discountLabel = product
+      ? (product.shopifyProductId ? discountBadges.get(product.shopifyProductId) : null) || discountBadgeFromTags(product.tags)
+      : null;
+    const discountPercent = percentFromLabel(discountLabel);
     return {
       ...item,
       fulfilment,
@@ -56,6 +87,8 @@ export async function loadPricedCart(db: Db, ownerId: string, config: PricingCon
         ? { id: product.id, slug: product.slug, stock: product.stock, status: product.status, artistId: product.artistId, fulfilment: product.fulfilment, personalization: product.personalization }
         : null,
       problem,
+      discountLabel,
+      discountPercent,
     };
   });
 

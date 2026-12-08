@@ -202,37 +202,31 @@ async function refreshDiscountCache() {
       loadCollectionDiscounts(),
       loadCodeOffers(),
     ]);
-    offers = [...codeOffers];
+    // Manual offers = code discounts only. Automatic collection/product discounts stay on product/cart lines.
+    offers = codeOffers.filter((offer) => Boolean(offer.code?.trim()) && !offer.automatic);
     for (const discount of collectionDiscounts) {
       const label = badgeFor(discount.title, discount.percent);
-      offers.push({
-        code: "",
-        label,
-        kind: discount.percent ? "percent" : "flat",
-        value: discount.percent ?? 0,
-        min: 0,
-        automatic: true,
-      });
       for (const handle of discount.collectionHandles) {
         const ids = await productIdsForCollection(handle);
         for (const id of ids) badges.set(id, label);
       }
     }
   } catch (error) {
-    // Custom app may lack read_discounts — fall back to offer:* product tags.
+    // Custom app may lack read_discounts — fall back to offer:* product tags for badges only.
     if (!(error instanceof HttpError) || error.status !== 403) {
       const message = error instanceof Error ? error.message : "";
       if (!/ACCESS_DENIED|access scope|read_discounts/i.test(message)) throw error;
     }
     const tagged = await offersFromProductTags();
     for (const [id, label] of tagged.badges) badges.set(id, label);
-    offers = tagged.offers;
+    offers = [];
   }
 
-  // Deduplicate offers by label+code.
+  // Deduplicate manual code offers.
   const seen = new Set<string>();
   offers = offers.filter((offer) => {
-    const key = `${offer.code}|${offer.label}`.toLowerCase();
+    if (!offer.code?.trim() || offer.automatic) return false;
+    const key = offer.code.toLowerCase();
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
