@@ -246,6 +246,95 @@ export async function listShopifyOffers(): Promise<StorefrontOffer[]> {
   return (await discountCache()).offers;
 }
 
+/** Resolve a manual Shopify discount code into the shape checkout totals expects. */
+export async function resolveShopifyCodeCoupon(code: string): Promise<{
+  code: string;
+  label: string;
+  kind: "percent" | "flat" | "shipping";
+  value: number;
+  min: number;
+  active: boolean;
+  usageLimit: number | null;
+  used: number;
+  startsAt: Date | null;
+  endsAt: Date | null;
+  oncePerCustomer: boolean;
+  collectionSlugs: string[];
+} | null> {
+  if (!shopifyConfigured() || !code.trim()) return null;
+  try {
+    const data = await shopifyAdminGraphql<{
+      codeDiscountNodeByCode: {
+        codeDiscount?: {
+          title?: string;
+          status?: string;
+          startsAt?: string | null;
+          endsAt?: string | null;
+          codes?: { nodes: Array<{ code: string }> };
+          customerGets?: {
+            value?: { percentage?: number; amount?: { amount: string } } | null;
+          } | null;
+          minimumRequirement?: {
+            greaterThanOrEqualToSubtotal?: { amount: string } | null;
+          } | null;
+          appliesOncePerCustomer?: boolean;
+        } | null;
+      } | null;
+    }>(
+      `query($code: String!) {
+        codeDiscountNodeByCode(code: $code) {
+          codeDiscount {
+            ... on DiscountCodeBasic {
+              title
+              status
+              startsAt
+              endsAt
+              appliesOncePerCustomer
+              codes(first: 5) { nodes { code } }
+              customerGets {
+                value {
+                  ... on DiscountPercentage { percentage }
+                  ... on DiscountAmount { amount { amount } }
+                }
+              }
+              minimumRequirement {
+                ... on DiscountMinimumSubtotal { greaterThanOrEqualToSubtotal { amount } }
+              }
+            }
+          }
+        }
+      }`,
+      { code: code.trim() },
+    );
+    const discount = data.codeDiscountNodeByCode?.codeDiscount;
+    if (!discount?.title) return null;
+    const resolvedCode = discount.codes?.nodes?.[0]?.code || code.trim().toUpperCase();
+    const percentage = percentOf(discount.customerGets?.value?.percentage);
+    const amount = Math.round(Number(discount.customerGets?.value?.amount?.amount || 0));
+    const min = Math.round(Number(discount.minimumRequirement?.greaterThanOrEqualToSubtotal?.amount || 0));
+    const kind = percentage && percentage > 0 ? "percent" as const : "flat" as const;
+    const value = kind === "percent" ? (percentage ?? 0) : amount;
+    return {
+      code: resolvedCode,
+      label: discount.title,
+      kind,
+      value,
+      min,
+      active: discount.status === "ACTIVE",
+      usageLimit: null,
+      used: 0,
+      startsAt: discount.startsAt ? new Date(discount.startsAt) : null,
+      endsAt: discount.endsAt ? new Date(discount.endsAt) : null,
+      oncePerCustomer: Boolean(discount.appliesOncePerCustomer),
+      collectionSlugs: [],
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (/ACCESS_DENIED|access scope|read_discounts/i.test(message)) return null;
+    throw error;
+  }
+}
+
 /** Shopify numeric product id → badge text (e.g. "50% off"). */
 export async function shopifyDiscountBadgesByProductId(): Promise<Map<string, string>> {
   return (await discountCache()).badges;

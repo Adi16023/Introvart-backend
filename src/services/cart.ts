@@ -3,8 +3,9 @@ import type { Db } from "../lib/db";
 import { couponDiscount, pincodeInfo, unitPrice, type PricingConfig } from "./pricing";
 import { loadPaymentSettings } from "./paymentSettings";
 import { variantAvailable, variantLabel } from "./product-variants";
-import { discountBadgeFromTags, shopifyDiscountBadgesByProductId } from "./shopify/discounts";
+import { discountBadgeFromTags, resolveShopifyCodeCoupon, shopifyDiscountBadgesByProductId } from "./shopify/discounts";
 import { shopifyConfigured } from "./shopify/client";
+import type { CouponRow } from "./pricing";
 
 export type PricedLine = CartItem & {
   unitPrice: number;
@@ -115,12 +116,16 @@ export async function computeTotals(db: Db, config: PricingConfig, input: Totals
   if (pin.remote && pin.ok) shipping += 200;
 
   const couponCode = input.coupon?.trim() ?? "";
-  const couponRow = couponCode
+  // Prefer Neon (creator referrals / legacy), then active Shopify discount codes (e.g. INTR100).
+  let couponRow: CouponRow | null = couponCode
     ? await db.coupon.findFirst({ where: { code: { equals: couponCode, mode: "insensitive" } } })
     : null;
+  if (couponCode && !couponRow && shopifyConfigured()) {
+    couponRow = await resolveShopifyCodeCoupon(couponCode);
+  }
   let eligibleSubtotal = subtotal;
   let alreadyUsedByCustomer = false;
-  if (couponRow?.collectionSlugs.length) {
+  if (couponRow?.collectionSlugs?.length) {
     const collections = await db.collection.findMany({ where: { slug: { in: couponRow.collectionSlugs } }, select: { ids: true } });
     const eligibleIds = new Set(collections.flatMap((collection) => collection.ids));
     eligibleSubtotal = Math.round(lines.filter((line) => line.productId && eligibleIds.has(line.productId)).reduce((sum, line) => sum + line.lineTotal, 0) * 100) / 100;
