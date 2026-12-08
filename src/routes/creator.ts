@@ -198,18 +198,28 @@ creatorRouter.get("/products", async (req, res) => {
   res.json(await prisma.product.findMany({ where: { artistId: req.creatorId }, orderBy: { createdAt: "desc" } }));
 });
 
+async function ownProduct(req: { creatorId?: string }, id: string) {
+  const product = await prisma.product.findFirst({ where: { id, artistId: req.creatorId } });
+  if (!product) throw notFound("Product not found");
+  return product;
+}
+
+/** Artist can open any of their works, including drafts / changes-needed / rejected. */
+creatorRouter.get("/products/:id", async (req, res) => {
+  const product = await ownProduct(req, param(req, "id"));
+  res.json({
+    ...product,
+    image: product.image ? canonicalMediaUrl(product.image) : "",
+    roomImage: product.roomImage ? canonicalMediaUrl(product.roomImage) : product.roomImage,
+  });
+});
+
 creatorRouter.post("/products", async (req, res) => {
   const body = parse(productBody, req.body);
   const image = await resolveOne(req, body.image, ["product"]);
   const roomImage = body.roomImage ? await resolveOne(req, body.roomImage, ["product"], "roomImage") : image;
   res.status(201).json(await createProduct(req.creatorId!, { ...body, image, roomImage }));
 });
-
-async function ownProduct(req: { creatorId?: string }, id: string) {
-  const product = await prisma.product.findFirst({ where: { id, artistId: req.creatorId } });
-  if (!product) throw notFound("Product not found");
-  return product;
-}
 
 const CONTENT_FIELDS = ["title", "story", "descriptionHtml", "specs", "faqs", "returnable", "image", "roomImage", "category", "style", "colours", "rooms", "occasions", "personalization"] as const;
 
