@@ -19,6 +19,7 @@ import { selectedVariant } from "../services/product-variants";
 import { loadStorefrontHome } from "../services/storefront";
 import { shopifyConfigured } from "../services/shopify/client";
 import { shopifyProductByHandle, shopifyListCollections, shopifyCollectionByHandle } from "../services/shopify/catalog-read";
+import { listShopifyOffers } from "../services/shopify/discounts";
 
 export const publicRouter = Router();
 
@@ -115,6 +116,10 @@ publicRouter.get("/home", async (_req, res) => {
 });
 
 publicRouter.get("/offers", async (_req, res) => {
+  // Storefront offers come from Shopify only (automatic + code discounts / offer tags).
+  if (shopifyConfigured()) {
+    return void res.json(await listShopifyOffers());
+  }
   const now = new Date();
   const coupons = await prisma.coupon.findMany({
     where: {

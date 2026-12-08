@@ -1,5 +1,6 @@
 import { prisma } from "../../lib/db";
 import { shopifyAdminGraphql, shopifyConfigured, numericIdFromGid } from "./client";
+import { discountBadgeFromTags, shopifyDiscountBadgesByProductId } from "./discounts";
 
 type ShopifyMoney = string | null;
 type ShopifyVariant = {
@@ -247,8 +248,21 @@ function mapProduct(product: ShopifyProduct, artist: ArtistRow, neonId?: string 
   };
 }
 
+function discountPercentFromLabel(label: string | null | undefined): number | null {
+  if (!label) return null;
+  const match = label.match(/(\d+)\s*%/);
+  if (!match) return null;
+  const value = Number(match[1]);
+  return Number.isFinite(value) && value > 0 && value < 100 ? value : null;
+}
+
 /** Grid/card payload — enough for catalogue UI; PDP loads full detail by handle. */
-function mapProductCard(product: ShopifyCardProduct, artist: ArtistRow, neonId?: string | null) {
+function mapProductCard(
+  product: ShopifyCardProduct,
+  artist: ArtistRow,
+  neonId?: string | null,
+  discountLabel?: string | null,
+) {
   const fulfilment = fulfilmentOf(product);
   const shopifyProductId = numericIdFromGid(product.id);
   const images = (product.images?.nodes ?? []).slice(0, 2).map((image, index) => ({
@@ -259,7 +273,13 @@ function mapProductCard(product: ShopifyCardProduct, artist: ArtistRow, neonId?:
   const image = product.featuredImage?.url || images[0]?.src || "";
   const fromPrice = Math.round(Number(product.priceRangeV2?.minVariantPrice?.amount || 0));
   const compareAtRaw = Number(product.compareAtPriceRange?.minVariantCompareAtPrice?.amount || 0);
-  const compareAtFromPrice = compareAtRaw > fromPrice ? Math.round(compareAtRaw) : null;
+  const tagDiscount = discountBadgeFromTags(product.tags);
+  const resolvedDiscountLabel = discountLabel || tagDiscount;
+  const discountPercent = discountPercentFromLabel(resolvedDiscountLabel);
+  // When a Shopify discount applies, drive compare-at from that % so the card pill replaces the default 20% off.
+  const compareAtFromPrice = discountPercent
+    ? Math.round(fromPrice / (1 - discountPercent / 100))
+    : (compareAtRaw > fromPrice ? Math.round(compareAtRaw) : null);
   const sizeOption = product.options.find((option) => /size/i.test(option.name));
   const sizeOptions = sizeOption?.values ?? [];
   const inventory = product.totalInventory ?? 0;
@@ -300,6 +320,8 @@ function mapProductCard(product: ShopifyCardProduct, artist: ArtistRow, neonId?:
     artist: publicArtist,
     fromPrice,
     compareAtFromPrice,
+    discountPercent,
+    discountLabel: resolvedDiscountLabel,
     shopifyProductId,
   };
 }
@@ -359,13 +381,19 @@ export async function shopifyListProducts(input: {
   const start = (input.page - 1) * pageSize;
   const pageNodes = nodes.slice(start, start + pageSize);
   const shopifyIds = pageNodes.map((product) => numericIdFromGid(product.id)).filter(Boolean) as string[];
-  const [artists, neonIds] = await Promise.all([
+  const [artists, neonIds, discountBadges] = await Promise.all([
     artistLookupMany(pageNodes),
     neonIdsByShopifyProductId(shopifyIds),
+    shopifyDiscountBadgesByProductId(),
   ]);
   const items = pageNodes.map((product, index) => {
     const shopifyId = numericIdFromGid(product.id);
-    return mapProductCard(product, artists[index]!, shopifyId ? neonIds.get(shopifyId) : null);
+    return mapProductCard(
+      product,
+      artists[index]!,
+      shopifyId ? neonIds.get(shopifyId) : null,
+      shopifyId ? discountBadges.get(shopifyId) : null,
+    );
   });
   return { total, page: input.page, limit: pageSize, items };
 }
@@ -381,11 +409,15 @@ export async function shopifyProductByHandle(handle: string) {
   const product = data.productByHandle;
   if (!product || product.status !== "ACTIVE") return null;
   const shopifyId = numericIdFromGid(product.id);
-  const [artist, neonIds] = await Promise.all([
+  const [artist, neonIds, discountBadges] = await Promise.all([
     artistLookup(product.metafieldArtist?.value ?? null, product.vendor),
     neonIdsByShopifyProductId(shopifyId ? [shopifyId] : []),
+    shopifyDiscountBadgesByProductId(),
   ]);
-  return mapProduct(product, artist, shopifyId ? neonIds.get(shopifyId) : null);
+  const mapped = mapProduct(product, artist, shopifyId ? neonIds.get(shopifyId) : null);
+  const discountLabel = (shopifyId ? discountBadges.get(shopifyId) : null) || discountBadgeFromTags(product.tags);
+  const discountPercent = discountPercentFromLabel(discountLabel);
+  return { ...mapped, discountLabel, discountPercent };
 }
 
 function presentCollection(
@@ -477,13 +509,19 @@ export async function shopifyCollectionByHandle(handle: string) {
 
   const active = collection.products.nodes.filter((product) => product.status === "ACTIVE");
   const shopifyIds = active.map((product) => numericIdFromGid(product.id)).filter(Boolean) as string[];
-  const [artists, neonIds] = await Promise.all([
+  const [artists, neonIds, discountBadges] = await Promise.all([
     artistLookupMany(active),
     neonIdsByShopifyProductId(shopifyIds),
+    shopifyDiscountBadgesByProductId(),
   ]);
   const products = active.map((product, index) => {
     const shopifyId = numericIdFromGid(product.id);
-    return mapProductCard(product, artists[index]!, shopifyId ? neonIds.get(shopifyId) : null);
+    return mapProductCard(
+      product,
+      artists[index]!,
+      shopifyId ? neonIds.get(shopifyId) : null,
+      shopifyId ? discountBadges.get(shopifyId) : null,
+    );
   });
 
   return {

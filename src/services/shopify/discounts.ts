@@ -1,0 +1,265 @@
+import { shopifyAdminGraphql, shopifyConfigured, numericIdFromGid } from "./client";
+import { HttpError } from "../../lib/http";
+
+export type StorefrontOffer = {
+  code: string;
+  label: string;
+  kind: "percent" | "flat" | "shipping";
+  value: number;
+  min: number;
+  /** Automatic discounts have no checkout code. */
+  automatic?: boolean;
+};
+
+type CollectionDiscount = {
+  title: string;
+  percent: number | null;
+  collectionHandles: string[];
+  collectionIds: string[];
+};
+
+let cache: { at: number; badges: Map<string, string>; offers: StorefrontOffer[] } | null = null;
+const TTL_MS = 60_000;
+
+function percentOf(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  // Shopify stores percentage as a fraction (0.5 = 50%).
+  return value <= 1 ? Math.round(value * 100) : Math.round(value);
+}
+
+function badgeFor(title: string, percent: number | null) {
+  if (percent && percent > 0) return `${percent}% off`;
+  return title.trim() || "Sale";
+}
+
+async function loadCollectionDiscounts(): Promise<CollectionDiscount[]> {
+  const data = await shopifyAdminGraphql<{
+    automaticDiscountNodes: {
+      nodes: Array<{
+        automaticDiscount?: {
+          title?: string;
+          status?: string;
+          customerGets?: {
+            value?: { percentage?: number } | null;
+            items?: {
+              collections?: { nodes: Array<{ id: string; handle: string }> } | null;
+            } | null;
+          } | null;
+        } | null;
+      }>;
+    };
+  }>(`query {
+    automaticDiscountNodes(first: 50, query: "status:active") {
+      nodes {
+        automaticDiscount {
+          ... on DiscountAutomaticBasic {
+            title
+            status
+            customerGets {
+              value { ... on DiscountPercentage { percentage } }
+              items {
+                ... on DiscountCollections {
+                  collections(first: 25) { nodes { id handle } }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }`);
+
+  return data.automaticDiscountNodes.nodes.flatMap((node) => {
+    const discount = node.automaticDiscount;
+    if (!discount?.title || discount.status !== "ACTIVE") return [];
+    const collections = discount.customerGets?.items?.collections?.nodes ?? [];
+    if (!collections.length) return [];
+    return [{
+      title: discount.title,
+      percent: percentOf(discount.customerGets?.value?.percentage),
+      collectionHandles: collections.map((c) => c.handle),
+      collectionIds: collections.map((c) => c.id),
+    }];
+  });
+}
+
+async function loadCodeOffers(): Promise<StorefrontOffer[]> {
+  const data = await shopifyAdminGraphql<{
+    codeDiscountNodes: {
+      nodes: Array<{
+        codeDiscount?: {
+          title?: string;
+          codes?: { nodes: Array<{ code: string }> };
+          customerGets?: {
+            value?:
+              | { percentage?: number; amount?: { amount: string } }
+              | null;
+          } | null;
+          minimumRequirement?: {
+            greaterThanOrEqualToSubtotal?: { amount: string } | null;
+          } | null;
+        } | null;
+      }>;
+    };
+  }>(`query {
+    codeDiscountNodes(first: 50, query: "status:active") {
+      nodes {
+        codeDiscount {
+          ... on DiscountCodeBasic {
+            title
+            codes(first: 5) { nodes { code } }
+            customerGets {
+              value {
+                ... on DiscountPercentage { percentage }
+                ... on DiscountAmount { amount { amount } }
+              }
+            }
+            minimumRequirement {
+              ... on DiscountMinimumSubtotal { greaterThanOrEqualToSubtotal { amount } }
+            }
+          }
+        }
+      }
+    }
+  }`);
+
+  const offers: StorefrontOffer[] = [];
+  for (const node of data.codeDiscountNodes.nodes) {
+    const discount = node.codeDiscount;
+    if (!discount?.title) continue;
+    const code = discount.codes?.nodes?.[0]?.code;
+    if (!code) continue;
+    const percentage = percentOf(discount.customerGets?.value?.percentage);
+    const amount = Number(discount.customerGets?.value?.amount?.amount || 0);
+    const min = Math.round(Number(discount.minimumRequirement?.greaterThanOrEqualToSubtotal?.amount || 0));
+    if (percentage && percentage > 0) {
+      offers.push({ code, label: discount.title || `${percentage}% off`, kind: "percent", value: percentage, min });
+    } else if (amount > 0) {
+      offers.push({ code, label: discount.title || `₹${Math.round(amount)} off`, kind: "flat", value: Math.round(amount), min });
+    } else {
+      offers.push({ code, label: discount.title, kind: "percent", value: 0, min });
+    }
+  }
+  return offers;
+}
+
+async function productIdsForCollection(handle: string): Promise<string[]> {
+  const data = await shopifyAdminGraphql<{
+    collectionByHandle: { products: { nodes: Array<{ id: string }> } } | null;
+  }>(
+    `query($handle: String!) {
+      collectionByHandle(handle: $handle) {
+        products(first: 100) { nodes { id } }
+      }
+    }`,
+    { handle },
+  );
+  return (data.collectionByHandle?.products.nodes ?? [])
+    .map((product) => numericIdFromGid(product.id))
+    .filter(Boolean) as string[];
+}
+
+async function offersFromProductTags(): Promise<{ offers: StorefrontOffer[]; badges: Map<string, string> }> {
+  const data = await shopifyAdminGraphql<{
+    products: { nodes: Array<{ id: string; tags: string[] }> };
+  }>(`query {
+    products(first: 100, query: "status:active tag:offer:*") {
+      nodes { id tags }
+    }
+  }`);
+  const badges = new Map<string, string>();
+  const labels = new Set<string>();
+  for (const product of data.products.nodes) {
+    const shopifyId = numericIdFromGid(product.id);
+    const offerTag = product.tags.find((tag) => /^offer:/i.test(tag));
+    if (!offerTag || !shopifyId) continue;
+    const label = offerTag.replace(/^offer:/i, "").trim();
+    if (!label) continue;
+    badges.set(shopifyId, label);
+    labels.add(label);
+  }
+  const offers: StorefrontOffer[] = [...labels].map((label) => {
+    const percentMatch = label.match(/(\d+)\s*%/);
+    const percent = percentMatch ? Number(percentMatch[1]) : 0;
+    return {
+      code: "",
+      label,
+      kind: percent > 0 ? "percent" : "flat",
+      value: percent,
+      min: 0,
+      automatic: true,
+    };
+  });
+  return { offers, badges };
+}
+
+async function refreshDiscountCache() {
+  const badges = new Map<string, string>();
+  let offers: StorefrontOffer[] = [];
+
+  try {
+    const [collectionDiscounts, codeOffers] = await Promise.all([
+      loadCollectionDiscounts(),
+      loadCodeOffers(),
+    ]);
+    offers = [...codeOffers];
+    for (const discount of collectionDiscounts) {
+      const label = badgeFor(discount.title, discount.percent);
+      offers.push({
+        code: "",
+        label,
+        kind: discount.percent ? "percent" : "flat",
+        value: discount.percent ?? 0,
+        min: 0,
+        automatic: true,
+      });
+      for (const handle of discount.collectionHandles) {
+        const ids = await productIdsForCollection(handle);
+        for (const id of ids) badges.set(id, label);
+      }
+    }
+  } catch (error) {
+    // Custom app may lack read_discounts — fall back to offer:* product tags.
+    if (!(error instanceof HttpError) || error.status !== 403) {
+      const message = error instanceof Error ? error.message : "";
+      if (!/ACCESS_DENIED|access scope|read_discounts/i.test(message)) throw error;
+    }
+    const tagged = await offersFromProductTags();
+    for (const [id, label] of tagged.badges) badges.set(id, label);
+    offers = tagged.offers;
+  }
+
+  // Deduplicate offers by label+code.
+  const seen = new Set<string>();
+  offers = offers.filter((offer) => {
+    const key = `${offer.code}|${offer.label}`.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+
+  cache = { at: Date.now(), badges, offers };
+  return cache;
+}
+
+async function discountCache() {
+  if (!shopifyConfigured()) return { badges: new Map<string, string>(), offers: [] as StorefrontOffer[] };
+  if (cache && Date.now() - cache.at < TTL_MS) return cache;
+  return refreshDiscountCache();
+}
+
+export async function listShopifyOffers(): Promise<StorefrontOffer[]> {
+  return (await discountCache()).offers;
+}
+
+/** Shopify numeric product id → badge text (e.g. "50% off"). */
+export async function shopifyDiscountBadgesByProductId(): Promise<Map<string, string>> {
+  return (await discountCache()).badges;
+}
+
+export function discountBadgeFromTags(tags: string[] | undefined | null): string | null {
+  const offerTag = (tags ?? []).find((tag) => /^offer:/i.test(tag));
+  if (!offerTag) return null;
+  const label = offerTag.replace(/^offer:/i, "").trim();
+  return label || null;
+}
