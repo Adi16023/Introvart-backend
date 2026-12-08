@@ -76,14 +76,29 @@ publicRouter.get("/banners", async (_req, res) => {
 
 publicRouter.get("/home", async (_req, res) => {
   const config = await loadConfig();
-  const [banners, collections, occasions, artists, top, newest] = await Promise.all([
+  const [banners, collections, occasions, artists] = await Promise.all([
     prisma.banner.findMany({ where: { active: true }, orderBy: { sort: "asc" } }),
     prisma.collection.findMany({ orderBy: { sort: "asc" } }),
     prisma.occasion.findMany({ orderBy: { sort: "asc" } }),
     prisma.artist.findMany({ where: { verified: true, suspended: false }, take: 6 }),
-    prisma.product.findMany({ where: { status: "approved", fulfilment: { not: "commission" } }, orderBy: { rating: "desc" }, take: 8, include: { artist: artistSelect, ...productInclude } }),
-    prisma.product.findMany({ where: { status: "approved", fulfilment: { not: "commission" } }, orderBy: { createdAt: "desc" }, take: 8, include: { artist: artistSelect, ...productInclude } }),
   ]);
+  let trending: ReturnType<typeof present>[] = [];
+  let newest: ReturnType<typeof present>[] = [];
+  if (shopifyConfigured()) {
+    const [featured, fresh] = await Promise.all([
+      listProducts({ page: 1, limit: 8, mode: "all" }),
+      listProducts({ page: 1, limit: 8, mode: "all", sort: "newest" }),
+    ]);
+    trending = featured.items as typeof trending;
+    newest = fresh.items as typeof newest;
+  } else {
+    const [top, latest] = await Promise.all([
+      prisma.product.findMany({ where: { status: "approved", fulfilment: { not: "commission" } }, orderBy: { rating: "desc" }, take: 8, include: { artist: artistSelect, ...productInclude } }),
+      prisma.product.findMany({ where: { status: "approved", fulfilment: { not: "commission" } }, orderBy: { createdAt: "desc" }, take: 8, include: { artist: artistSelect, ...productInclude } }),
+    ]);
+    trending = (top as ProductWithArtist[]).map((a) => present(config, a));
+    newest = (latest as ProductWithArtist[]).map((a) => present(config, a));
+  }
   res.json({
     banners: banners.map((banner) => ({ ...banner, image: banner.image ? canonicalMediaUrl(banner.image) : "" })),
     collections: collections.map((collection) => ({
@@ -93,8 +108,8 @@ publicRouter.get("/home", async (_req, res) => {
     })),
     occasions,
     artists: artists.map(publicArtist),
-    trending: (top as ProductWithArtist[]).map((a) => present(config, a)),
-    newest: (newest as ProductWithArtist[]).map((a) => present(config, a)),
+    trending,
+    newest,
   });
 });
 
@@ -118,23 +133,23 @@ publicRouter.get(["/products", "/products"], async (req, res) => {
 publicRouter.get(["/products/:slug", "/products/:slug"], async (req, res) => {
   const config = await loadConfig();
   if (shopifyConfigured()) {
+    // Only Shopify ACTIVE products are public — do not fall back to Neon approved drafts.
     const shopify = await shopifyProductByHandle(param(req, "slug"));
-    if (shopify) {
-      const { artist, ...product } = shopify;
-      return void res.json({
-        ...product,
-        productOptions: product.options,
-        fromPrice: product.fromPrice,
-        artist: publicArtist({
-          ...artist,
-          bio: "", cover: "", portrait: "", styles: [], social: "",
-          commissionEnabled: false, mediums: [], priceFrom: product.fromPrice, turnaround: "", slots: 0,
-        }),
-        reviews: [],
-        related: [],
-        options: { sizes: config.sizes, materials: config.materials, frames: config.frames, personalizationFee: config.personalizationFee },
-      });
-    }
+    if (!shopify) throw notFound("Product not found");
+    const { artist, ...product } = shopify;
+    return void res.json({
+      ...product,
+      productOptions: product.options,
+      fromPrice: product.fromPrice,
+      artist: publicArtist({
+        ...artist,
+        bio: "", cover: "", portrait: "", styles: [], social: "",
+        commissionEnabled: false, mediums: [], priceFrom: product.fromPrice, turnaround: "", slots: 0,
+      }),
+      reviews: [],
+      related: [],
+      options: { sizes: config.sizes, materials: config.materials, frames: config.frames, personalizationFee: config.personalizationFee },
+    });
   }
   const found = await prisma.product.findFirst({
     where: { OR: [{ slug: param(req, "slug") }, { id: param(req, "slug") }], status: "approved" },
@@ -302,13 +317,38 @@ publicRouter.get("/search/suggest", async (req, res) => {
     limit: z.coerce.number().int().min(1).max(8).default(5),
   }), req.query);
   const needle = q.toLowerCase();
-  const [config, products, artists] = await Promise.all([
+  const artists = await prisma.artist.findMany({ where: { suspended: false, verified: true }, select: { slug: true, name: true } });
+
+  if (shopifyConfigured()) {
+    const shopify = await listProducts({ q, page: 1, limit: Math.max(limit * 4, 20), mode: "all" });
+    const rank = (product: { title: string; artist: { name: string }; category: string; tags: string[] }) => {
+      const title = product.title.toLowerCase();
+      if (title.startsWith(needle)) return 0;
+      if (title.split(/\W+/).some((word) => word.startsWith(needle))) return 1;
+      if (title.includes(needle)) return 2;
+      if (product.artist.name.toLowerCase().includes(needle) || product.category.toLowerCase().includes(needle) || product.tags.some((tag) => tag.toLowerCase().includes(needle))) return 3;
+      return -1;
+    };
+    const ranked = shopify.items
+      .map((product) => ({ product, score: rank(product) }))
+      .filter((entry) => entry.score >= 0)
+      .sort((a, b) => a.score - b.score)
+      .slice(0, limit);
+    return void res.json({
+      products: ranked.map(({ product }) => ({
+        id: product.id, slug: product.slug, title: product.title, artist: product.artist.name,
+        category: product.category, image: product.image, price: product.fromPrice,
+      })),
+      artists: artists.filter((artist) => artist.name.toLowerCase().includes(needle)).slice(0, 4),
+    });
+  }
+
+  const [config, products] = await Promise.all([
     loadConfig(),
     prisma.product.findMany({
       where: { status: "approved", fulfilment: { not: "commission" }, artist: { suspended: false } },
       include: { artist: artistSelect, ...productInclude },
     }),
-    prisma.artist.findMany({ where: { suspended: false, verified: true }, select: { slug: true, name: true } }),
   ]);
   // Rank by letters typed: title prefix, then a word prefix, then anywhere in the title, then artist/category/tags.
   // Short queries skip the loose full-text match so one or two letters stay relevant.

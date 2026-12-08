@@ -97,8 +97,9 @@ async function buildStorefrontHome() {
 
   if (shopifyConfigured()) {
     try {
-      const [shopifyNewest, shopifyCollections] = await Promise.all([
+      const [shopifyNewest, shopifyFeatured, shopifyCollections] = await Promise.all([
         shopifyListProducts({ page: 1, limit: 8, sort: "newest" }),
+        shopifyListProducts({ page: 1, limit: 8, sort: "featured" }),
         shopifyListCollections(),
       ]);
       if (shopifyCollections?.length) {
@@ -120,30 +121,30 @@ async function buildStorefrontHome() {
           relatedCollectionSlugs: collection.relatedCollectionSlugs,
         }));
       }
-      if (shopifyNewest?.items?.length) {
-        const cards = shopifyNewest.items.map((product) => ({
-          id: String(product.id),
-          slug: product.slug,
-          title: product.title,
-          image: product.image,
-          images: product.images,
-          fulfilment: product.fulfilment,
-          stock: product.stock,
-          rating: product.rating,
-          reviewCount: product.reviewCount,
-          giftCard: product.giftCard,
-          createdAt: new Date(product.createdAt || Date.now()),
-          fromPrice: product.fromPrice,
-          compareAtFromPrice: product.compareAtFromPrice ?? null,
-          defaultVariantId: "",
-          needsPersonalization: product.fulfilment === "personalized",
-          artist: { id: product.artist.id, name: product.artist.name },
-        }));
-        trendingCards = cards;
-        newestCards = cards;
-      }
+      const toHomeCard = (product: NonNullable<typeof shopifyNewest>["items"][number]) => ({
+        id: String(product.id),
+        slug: product.slug,
+        title: product.title,
+        image: product.image,
+        images: product.images,
+        fulfilment: product.fulfilment,
+        stock: product.stock,
+        rating: product.rating,
+        reviewCount: product.reviewCount,
+        giftCard: product.giftCard,
+        createdAt: new Date(product.createdAt || Date.now()),
+        fromPrice: product.fromPrice,
+        compareAtFromPrice: product.compareAtFromPrice ?? null,
+        defaultVariantId: "",
+        needsPersonalization: product.fulfilment === "personalized",
+        artist: { id: product.artist.id, name: product.artist.name },
+      });
+      // When Shopify is configured, never leave Neon-approved drafts on the homepage rails.
+      trendingCards = (shopifyFeatured?.items ?? []).map(toHomeCard);
+      newestCards = (shopifyNewest?.items ?? []).map(toHomeCard);
     } catch {
-      // Neon fallback already prepared above.
+      trendingCards = [];
+      newestCards = [];
     }
   }
 
@@ -174,6 +175,33 @@ export async function loadHomepageContent(homepage: HomepageConfig, config?: Pri
   const sectionArtists: Record<string, { id: string; slug: string; name: string; city: string; portrait: string; cover?: string }[]> = {};
   await Promise.all(homepage.sections.filter((section) => section.enabled).map(async (section) => {
     if (section.type === "products" && (["selected", "collection"].includes(section.source) || section.limit > 8)) {
+      const toHomeCard = (product: Awaited<ReturnType<typeof shopifyProductsInCollection>>["items"][number]) => ({
+        id: String(product.id),
+        slug: product.slug,
+        title: product.title,
+        image: product.image,
+        images: product.images,
+        fulfilment: product.fulfilment,
+        stock: product.stock,
+        rating: product.rating,
+        reviewCount: product.reviewCount,
+        giftCard: product.giftCard,
+        createdAt: new Date(product.createdAt || Date.now()),
+        fromPrice: product.fromPrice,
+        compareAtFromPrice: product.compareAtFromPrice ?? null,
+        defaultVariantId: "",
+        needsPersonalization: product.fulfilment === "personalized",
+        artist: { id: product.artist.id, name: product.artist.name },
+      });
+      if (shopifyConfigured() && (section.source === "trending" || section.source === "newest")) {
+        const fromShopify = await shopifyListProducts({
+          page: 1,
+          limit: section.limit,
+          sort: section.source === "newest" ? "newest" : "featured",
+        });
+        sectionProducts[section.id] = (fromShopify?.items ?? []).map(toHomeCard);
+        return;
+      }
       if (section.source === "trending" || section.source === "newest") {
         const products = await prisma.product.findMany({
           where: visibleProducts, orderBy: section.source === "newest" ? [{ createdAt: "desc" }, { id: "asc" }] : [{ reviewCount: "desc" }, { id: "asc" }],
@@ -187,24 +215,22 @@ export async function loadHomepageContent(homepage: HomepageConfig, config?: Pri
           page: 1,
           limit: section.limit,
         });
-        sectionProducts[section.id] = fromShopify.items.slice(0, section.limit).map((product) => ({
-          id: String(product.id),
-          slug: product.slug,
-          title: product.title,
-          image: product.image,
-          images: product.images,
-          fulfilment: product.fulfilment,
-          stock: product.stock,
-          rating: product.rating,
-          reviewCount: product.reviewCount,
-          giftCard: product.giftCard,
-          createdAt: new Date(product.createdAt || Date.now()),
-          fromPrice: product.fromPrice,
-          compareAtFromPrice: product.compareAtFromPrice ?? null,
-          defaultVariantId: "",
-          needsPersonalization: product.fulfilment === "personalized",
-          artist: { id: product.artist.id, name: product.artist.name },
-        }));
+        sectionProducts[section.id] = fromShopify.items.slice(0, section.limit).map(toHomeCard);
+        return;
+      }
+      if (section.source === "selected" && shopifyConfigured() && section.selection.length) {
+        const selected = await prisma.product.findMany({
+          where: { id: { in: section.selection } },
+          select: { id: true, slug: true },
+        });
+        const byId = new Map(selected.map((row) => [row.id, row.slug]));
+        const active = await shopifyListProducts({ page: 1, limit: 250 });
+        const bySlug = new Map((active?.items ?? []).map((product) => [product.slug, product]));
+        sectionProducts[section.id] = section.selection.flatMap((id) => {
+          const slug = byId.get(id);
+          const product = slug ? bySlug.get(slug) : undefined;
+          return product ? [toHomeCard(product)] : [];
+        }).slice(0, section.limit);
         return;
       }
       const ids = section.source === "collection"

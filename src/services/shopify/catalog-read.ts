@@ -324,7 +324,8 @@ export async function shopifyListProducts(input: {
     ),
   ]);
 
-  let nodes = data.products.nodes;
+  // Defense in depth: never list draft/archived even if the search query drifts.
+  let nodes = data.products.nodes.filter((product) => product.status === "ACTIVE");
   let total = countData.productsCount?.count ?? nodes.length;
   if (input.artist) {
     const artist = await prisma.artist.findFirst({

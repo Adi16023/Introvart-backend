@@ -88,6 +88,7 @@ const artistSelect = { select: { id: true, slug: true, name: true, city: true, v
 
 export async function listProducts(query: CatalogQuery) {
   if (shopifyConfigured()) {
+    // Storefront catalogue is Shopify ACTIVE only — never fall back to Neon (drafts can still be "approved" there).
     if (query.mode === "collection" && query.value) {
       return shopifyProductsInCollection(query.value, {
         page: query.page,
@@ -103,7 +104,7 @@ export async function listProducts(query: CatalogQuery) {
       artist: query.artist || query.artists,
       sort: query.sort,
     });
-    if (shopify) return shopify;
+    return shopify ?? { total: 0, page: query.page, limit: query.limit, items: [] };
   }
   const config = await loadConfig();
   const mode = query.mode ?? "all";
