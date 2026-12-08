@@ -134,8 +134,8 @@ async function buildStorefrontHome() {
           giftCard: product.giftCard,
           createdAt: new Date(product.createdAt || Date.now()),
           fromPrice: product.fromPrice,
-          compareAtFromPrice: product.variants?.[0]?.compareAtPrice ?? null,
-          defaultVariantId: product.variants?.[0]?.id,
+          compareAtFromPrice: product.compareAtFromPrice ?? null,
+          defaultVariantId: "",
           needsPersonalization: product.fulfilment === "personalized",
           artist: { id: product.artist.id, name: product.artist.name },
         }));
@@ -200,8 +200,8 @@ export async function loadHomepageContent(homepage: HomepageConfig, config?: Pri
           giftCard: product.giftCard,
           createdAt: new Date(product.createdAt || Date.now()),
           fromPrice: product.fromPrice,
-          compareAtFromPrice: product.variants?.[0]?.compareAtPrice ?? null,
-          defaultVariantId: product.variants?.[0]?.id,
+          compareAtFromPrice: product.compareAtFromPrice ?? null,
+          defaultVariantId: "",
           needsPersonalization: product.fulfilment === "personalized",
           artist: { id: product.artist.id, name: product.artist.name },
         }));

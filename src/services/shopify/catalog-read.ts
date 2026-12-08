@@ -30,6 +30,26 @@ type ShopifyProduct = {
   variants: { nodes: ShopifyVariant[] };
 };
 
+/** Lean list/card shape — no description, no full variant payloads. */
+type ShopifyCardProduct = {
+  id: string;
+  title: string;
+  handle: string;
+  vendor: string;
+  productType: string;
+  status: string;
+  tags: string[];
+  createdAt: string;
+  totalInventory: number | null;
+  featuredImage?: { url: string } | null;
+  images?: { nodes: { url: string }[] };
+  options: { name: string; values: string[] }[];
+  metafieldArtist?: { value: string } | null;
+  metafieldFulfilment?: { value: string } | null;
+  priceRangeV2?: { minVariantPrice?: { amount: string } | null } | null;
+  compareAtPriceRange?: { minVariantCompareAtPrice?: { amount: string } | null } | null;
+};
+
 const PRODUCT_FIELDS = `
   id title handle vendor productType status tags descriptionHtml createdAt
   featuredImage { url }
@@ -45,6 +65,20 @@ const PRODUCT_FIELDS = `
     }
   }
 `;
+
+/** Catalogue cards only — full variants/HTML load on PDP via productByHandle. */
+const PRODUCT_CARD_FIELDS = `
+  id title handle vendor productType status tags createdAt totalInventory
+  featuredImage { url }
+  images(first: 2) { nodes { url } }
+  options { name values }
+  metafieldArtist: metafield(namespace: "introvart", key: "artist_id") { value }
+  metafieldFulfilment: metafield(namespace: "introvart", key: "fulfilment") { value }
+  priceRangeV2 { minVariantPrice { amount } }
+  compareAtPriceRange { minVariantCompareAtPrice { amount } }
+`;
+
+type ArtistRow = Awaited<ReturnType<typeof artistLookup>>;
 
 async function artistLookup(artistId: string | null, vendor: string) {
   if (artistId) {
@@ -72,10 +106,50 @@ async function artistLookup(artistId: string | null, vendor: string) {
   };
 }
 
-function mapProduct(product: ShopifyProduct, artist: Awaited<ReturnType<typeof artistLookup>>) {
+/** Resolve many artists in a few queries instead of one await per product. */
+async function artistLookupMany(products: { metafieldArtist?: { value: string } | null; vendor: string }[]) {
+  const ids = [...new Set(products.map((product) => product.metafieldArtist?.value).filter(Boolean))] as string[];
+  const vendors = [...new Set(products.map((product) => product.vendor).filter(Boolean))];
+  const [byIdRows, byNameRows] = await Promise.all([
+    ids.length
+      ? prisma.artist.findMany({
+          where: { id: { in: ids }, suspended: false },
+          select: { id: true, slug: true, name: true, city: true, verified: true, boostedUntil: true, suspended: true },
+        })
+      : Promise.resolve([]),
+    vendors.length
+      ? prisma.artist.findMany({
+          where: { name: { in: vendors, mode: "insensitive" }, suspended: false },
+          select: { id: true, slug: true, name: true, city: true, verified: true, boostedUntil: true, suspended: true },
+        })
+      : Promise.resolve([]),
+  ]);
+  const byId = new Map(byIdRows.map((row) => [row.id, row]));
+  const byName = new Map(byNameRows.map((row) => [row.name.toLowerCase(), row]));
+  return products.map((product) => {
+    const artistId = product.metafieldArtist?.value ?? null;
+    if (artistId && byId.has(artistId)) return byId.get(artistId)!;
+    if (product.vendor && byName.has(product.vendor.toLowerCase())) return byName.get(product.vendor.toLowerCase())!;
+    return {
+      id: artistId || `shopify-vendor-${product.vendor || "unknown"}`,
+      slug: (product.vendor || "unknown").toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+      name: product.vendor || "Artist",
+      city: "",
+      verified: false,
+      boostedUntil: null as Date | null,
+      suspended: false,
+    };
+  });
+}
+
+function fulfilmentOf(product: { tags: string[]; metafieldFulfilment?: { value: string } | null }) {
   const fulfilmentTag = product.tags.find((tag) => tag.startsWith("fulfilment:"));
-  const fulfilment = product.metafieldFulfilment?.value
+  return product.metafieldFulfilment?.value
     || (fulfilmentTag ? fulfilmentTag.slice("fulfilment:".length) : "platform_pod");
+}
+
+function mapProduct(product: ShopifyProduct, artist: ArtistRow) {
+  const fulfilment = fulfilmentOf(product);
   const images = (product.images?.nodes ?? []).map((image, index) => ({
     src: image.url,
     position: index + 1,
@@ -161,6 +235,62 @@ function mapProduct(product: ShopifyProduct, artist: Awaited<ReturnType<typeof a
   };
 }
 
+/** Grid/card payload — enough for catalogue UI; PDP loads full detail by handle. */
+function mapProductCard(product: ShopifyCardProduct, artist: ArtistRow) {
+  const fulfilment = fulfilmentOf(product);
+  const images = (product.images?.nodes ?? []).slice(0, 2).map((image, index) => ({
+    src: image.url,
+    position: index + 1,
+    alt: product.title,
+  }));
+  const image = product.featuredImage?.url || images[0]?.src || "";
+  const fromPrice = Math.round(Number(product.priceRangeV2?.minVariantPrice?.amount || 0));
+  const compareAtRaw = Number(product.compareAtPriceRange?.minVariantCompareAtPrice?.amount || 0);
+  const compareAtFromPrice = compareAtRaw > fromPrice ? Math.round(compareAtRaw) : null;
+  const sizeOption = product.options.find((option) => /size/i.test(option.name));
+  const sizeOptions = sizeOption?.values ?? [];
+  const inventory = product.totalInventory ?? 0;
+  const { boostedUntil: _b, suspended: _s, ...publicArtist } = artist;
+  return {
+    id: numericIdFromGid(product.id) || product.id,
+    slug: product.handle,
+    title: product.title,
+    artistId: artist.id,
+    story: "",
+    image,
+    roomImage: "",
+    category: product.productType || "",
+    colours: [] as string[],
+    rooms: [] as string[],
+    occasions: [] as string[],
+    orientation: "portrait" as const,
+    style: "",
+    fulfilment,
+    priceFactor: 1,
+    basePrice: fromPrice,
+    royaltyRate: 0.15,
+    rating: 0,
+    reviewCount: 0,
+    stock: inventory > 0 ? inventory : 0,
+    status: "approved" as const,
+    tags: product.tags,
+    vendor: product.vendor,
+    published: product.status === "ACTIVE",
+    catalogStatus: product.status === "ACTIVE" ? "active" as const : "draft" as const,
+    giftCard: false,
+    images,
+    sizeOptions,
+    productType: product.productType || "",
+    createdAt: product.createdAt,
+    artist: publicArtist,
+    fromPrice,
+    compareAtFromPrice,
+    shopifyProductId: numericIdFromGid(product.id),
+  };
+}
+
+export type ProductCard = ReturnType<typeof mapProductCard>;
+
 export async function shopifyListProducts(input: {
   q?: string;
   page: number;
@@ -170,22 +300,20 @@ export async function shopifyListProducts(input: {
 }) {
   if (!shopifyConfigured()) return null;
   const pageSize = Math.min(100, Math.max(1, input.limit));
-  // Admin API search query syntax
   const parts = ["status:active"];
   if (input.q?.trim()) parts.push(`title:*${input.q.trim()}*`);
   const query = parts.join(" ");
   const reverse = input.sort === "newest" || input.sort === "price-desc";
   const sortKey = input.sort === "newest" ? "CREATED_AT" : "TITLE";
-  // Fetch enough nodes to slice the requested page, plus an accurate catalogue total for pagination UI.
   const fetchCount = Math.min(250, Math.max(pageSize * Math.max(1, input.page), pageSize));
   const [data, countData] = await Promise.all([
     shopifyAdminGraphql<{
-      products: { nodes: ShopifyProduct[]; pageInfo: { hasNextPage: boolean } };
+      products: { nodes: ShopifyCardProduct[]; pageInfo: { hasNextPage: boolean } };
     }>(
       `query($first: Int!, $query: String, $sortKey: ProductSortKeys!, $reverse: Boolean!) {
         products(first: $first, query: $query, sortKey: $sortKey, reverse: $reverse) {
           pageInfo { hasNextPage }
-          nodes { ${PRODUCT_FIELDS} }
+          nodes { ${PRODUCT_CARD_FIELDS} }
         }
       }`,
       { first: fetchCount, query, sortKey, reverse },
@@ -214,11 +342,8 @@ export async function shopifyListProducts(input: {
 
   const start = (input.page - 1) * pageSize;
   const pageNodes = nodes.slice(start, start + pageSize);
-  const items = [];
-  for (const product of pageNodes) {
-    const artist = await artistLookup(product.metafieldArtist?.value ?? null, product.vendor);
-    items.push(mapProduct(product, artist));
-  }
+  const artists = await artistLookupMany(pageNodes);
+  const items = pageNodes.map((product, index) => mapProductCard(product, artists[index]!));
   return { total, page: input.page, limit: pageSize, items };
 }
 
@@ -243,7 +368,7 @@ function presentCollection(
     title: string;
     description: string;
     image?: { url: string } | null;
-    products: { nodes: { id: string; handle: string }[] | ShopifyProduct[] };
+    products: { nodes: { id: string; handle: string }[] | ShopifyProduct[] | ShopifyCardProduct[] };
   },
   index = 0,
 ) {
@@ -291,13 +416,12 @@ export async function shopifyListCollections() {
       }
     }
   }`);
-  // Skip Shopify's default Home page collection from storefront menus unless it has a real handle we want.
   return data.collections.nodes
     .filter((collection) => collection.handle !== "frontpage")
     .map((collection, index) => presentCollection(collection, index));
 }
 
-/** Strict: only ACTIVE products Shopify has attached to this collection. */
+/** Strict: only ACTIVE products Shopify has attached to this collection (card payloads). */
 export async function shopifyCollectionByHandle(handle: string) {
   if (!shopifyConfigured()) return null;
   const data = await shopifyAdminGraphql<{
@@ -307,7 +431,7 @@ export async function shopifyCollectionByHandle(handle: string) {
       title: string;
       description: string;
       image?: { url: string } | null;
-      products: { nodes: ShopifyProduct[] };
+      products: { nodes: ShopifyCardProduct[] };
     } | null;
   }>(
     `query($handle: String!) {
@@ -315,7 +439,7 @@ export async function shopifyCollectionByHandle(handle: string) {
         id handle title description
         image { url }
         products(first: 100) {
-          nodes { ${PRODUCT_FIELDS} }
+          nodes { ${PRODUCT_CARD_FIELDS} }
         }
       }
     }`,
@@ -325,11 +449,8 @@ export async function shopifyCollectionByHandle(handle: string) {
   if (!collection) return null;
 
   const active = collection.products.nodes.filter((product) => product.status === "ACTIVE");
-  const products = [];
-  for (const product of active) {
-    const artist = await artistLookup(product.metafieldArtist?.value ?? null, product.vendor);
-    products.push(mapProduct(product, artist));
-  }
+  const artists = await artistLookupMany(active);
+  const products = active.map((product, index) => mapProductCard(product, artists[index]!));
 
   return {
     ...presentCollection({ ...collection, products: { nodes: active } }),
@@ -340,7 +461,7 @@ export async function shopifyCollectionByHandle(handle: string) {
 /** Products that belong only to the given Shopify collection handle. */
 export async function shopifyProductsInCollection(handle: string, input: { page: number; limit: number; q?: string; sort?: string }) {
   const collection = await shopifyCollectionByHandle(handle);
-  if (!collection) return { total: 0, page: input.page, limit: input.limit, items: [] as Awaited<ReturnType<typeof mapProduct>>[] };
+  if (!collection) return { total: 0, page: input.page, limit: input.limit, items: [] as ProductCard[] };
 
   let items = collection.products;
   if (input.q?.trim()) {
