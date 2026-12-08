@@ -166,7 +166,7 @@ async function assertRelatedCollections(slug: string | null, related: string[]) 
   return slugs;
 }
 
-adminContentRouter.post("/cms/collections", needAdmin("cms"), async (req, res) => {
+adminContentRouter.post("/cms/collections__shopify", needAdmin("cms"), async (req, res) => {
   const body = parse(collectionBody, req.body);
   const slug = slugify(body.title);
   if (await prisma.collection.findUnique({ where: { slug } })) throw conflict("A collection with that title exists");
@@ -179,7 +179,7 @@ adminContentRouter.post("/cms/collections", needAdmin("cms"), async (req, res) =
   res.status(201).json(presentCollection(collection));
 });
 
-adminContentRouter.patch("/cms/collections/:slug", needAdmin("cms"), async (req, res) => {
+adminContentRouter.patch("/cms/collections__shopify/:slug", needAdmin("cms"), async (req, res) => {
   const slug = param(req, "slug");
   const body = parse(collectionBody.partial(), req.body);
   if (body.image) body.image = await resolveOne(req, body.image, ["cms"]);
@@ -191,7 +191,7 @@ adminContentRouter.patch("/cms/collections/:slug", needAdmin("cms"), async (req,
   res.json(presentCollection(collection));
 });
 
-adminContentRouter.delete("/cms/collections/:slug", needAdmin("cms"), async (req, res) => {
+adminContentRouter.delete("/cms/collections__shopify/:slug", needAdmin("cms"), async (req, res) => {
   const slug = param(req, "slug");
   const existing = await prisma.collection.findUnique({ where: { slug } });
   if (!existing) throw notFound("Collection not found");

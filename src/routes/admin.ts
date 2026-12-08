@@ -14,6 +14,8 @@ import { loadPaymentSettings, paymentSettingsSchema, savePaymentSettings } from 
 import { confirmPayment } from "../services/payments";
 import { loadConfig } from "../services/pricing";
 import { decideReturn, RETURN_DECISIONS } from "../services/returns";
+import { shopifyConfigured } from "../services/shopify/client";
+import { publishProductToShopify } from "../services/shopify/publish-product";
 
 export const adminRouter = Router();
 adminRouter.use(staffGate);
@@ -150,7 +152,23 @@ adminRouter.post("/products/:id/decision", needAdmin("moderation"), async (req, 
   const status = { approve: "approved", changes: "changes_required", reject: "rejected", suspend: "suspended" }[body.decision];
   const product = await prisma.product.update({ where: { id: param(req, "id") }, data: { status, moderatorNote: body.decision === "approve" ? null : body.note } });
   await audit(prisma, actorLabel(req), `${status.replaceAll("_", " ")}: ${product.title}`);
-  res.json(product);
+
+  let shopify: unknown = null;
+  if (body.decision === "approve" && shopifyConfigured()) {
+    try {
+      shopify = await publishProductToShopify(product.id);
+      await audit(prisma, actorLabel(req), `Published ${product.title} to Shopify`);
+    } catch (error) {
+      shopify = {
+        skipped: false,
+        error: error instanceof Error ? error.message : "Shopify sync failed",
+      };
+      await audit(prisma, actorLabel(req), `Approved ${product.title} but Shopify sync failed`);
+    }
+  } else if (body.decision === "approve") {
+    shopify = { skipped: true, reason: "Shopify is not configured" };
+  }
+  res.json({ ...product, shopify });
 });
 
 adminRouter.get("/copyright", needAdmin("copyright"), async (_req, res) => {

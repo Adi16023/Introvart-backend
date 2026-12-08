@@ -47,3 +47,19 @@ services:
         sync: false
       - key: API_PUBLIC_URL # set to the final public URL, e.g. https://api.introvart.in
         sync: false
+      - key: SHOPIFY_SHOP_DOMAIN # e.g. introvart.myshopify.com
+        sync: false
+      - key: SHOPIFY_CLIENT_ID
+        sync: false
+      - key: SHOPIFY_CLIENT_SECRET
+        sync: false
+      - key: SHOPIFY_ADMIN_ACCESS_TOKEN
+        sync: false
+      - key: SHOPIFY_API_VERSION
+        value: "2025-01"
+      - key: SHOPIFY_WEBHOOK_SECRET
+        sync: false
+      - key: SHOPIFY_STOREFRONT_ACCESS_TOKEN
+        sync: false
+      - key: SHOPIFY_CURRENCY
+        value: INR

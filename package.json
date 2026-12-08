@@ -23,7 +23,10 @@
     "test:shipping": "tsx --test scripts/shipping.test.ts",
     "test:storefront": "tsx --test scripts/storefront.test.ts scripts/homepage.test.ts",
     "test:products:db": "tsx --test scripts/products.integration.test.ts",
-    "products:import": "tsx scripts/import-products.ts"
+    "products:import": "tsx scripts/import-products.ts",
+    "shopify:sync-approved": "tsx scripts/shopify-sync-approved.ts",
+    "shopify:ensure-metafields": "tsx -e \"import { ensureIntrovartMetafields } from './src/services/shopify/metafields.ts'; console.log(await ensureIntrovartMetafields())\"",
+    "shopify:sync-all": "tsx scripts/shopify-sync-all.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

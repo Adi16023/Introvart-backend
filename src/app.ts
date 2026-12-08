@@ -17,6 +17,7 @@ import { shopRouter } from "./routes/shop";
 import { staffAuthRouter } from "./routes/staffAuth";
 import { productsRouter } from "./routes/products";
 import { shippingRouter } from "./routes/shipping";
+import { shopifyAdminRouter, shopifyWebhookRouter } from "./routes/shopify";
 import { HOMEPAGE_LAYOUTS } from "./services/homepage";
 
 export function buildApp() {
@@ -47,13 +48,15 @@ export function buildApp() {
   const api = express.Router();
   api.use(identify);
   api.use(paymentsWebhookRouter);
+  api.use(shopifyWebhookRouter);
   api.use("/auth", staffAuthRouter);
-  api.use("/admin/products", productsRouter);
+  // Catalogue CRUD moved to Shopify Admin — keep Approvals decision on adminRouter.
+  // api.use("/admin/products", productsRouter);
   api.use("/admin/shipping-tools", shippingRouter);
   api.use("/creator/shipping", shippingRouter);
   api.use("/fulfil/shipping", shippingRouter);
   api.use("/creator", creatorRouter);
-  api.use("/admin", adminRouter, adminContentRouter);
+  api.use("/admin", adminRouter, adminContentRouter, shopifyAdminRouter);
   api.use("/fulfil", fulfilRouter);
   api.use(mediaRouter);
   api.use(publicRouter);

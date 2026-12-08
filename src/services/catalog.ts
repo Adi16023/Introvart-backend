@@ -5,6 +5,8 @@ import { fromPrice, loadConfig, type PricingConfig } from "./pricing";
 import { productImageSchema, productInclude } from "./products";
 import type { ProductVariant } from "@prisma/client";
 import { variantAvailable } from "./product-variants";
+import { shopifyConfigured } from "./shopify/client";
+import { shopifyListProducts } from "./shopify/catalog-read";
 
 function edit(a: string, b: string) {
   if (Math.abs(a.length - b.length) > 1 || a.length > 12) return 2;
@@ -85,6 +87,16 @@ function productInStock(product: ProductWithArtist) {
 const artistSelect = { select: { id: true, slug: true, name: true, city: true, verified: true, boostedUntil: true } } as const;
 
 export async function listProducts(query: CatalogQuery) {
+  if (shopifyConfigured()) {
+    const shopify = await shopifyListProducts({
+      q: query.q,
+      page: query.page,
+      limit: query.limit,
+      artist: query.artist || query.artists,
+      sort: query.sort,
+    });
+    if (shopify) return shopify;
+  }
   const config = await loadConfig();
   const mode = query.mode ?? "all";
   let ids: string[] | null = null;

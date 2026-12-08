@@ -32,6 +32,16 @@ export const env = {
     environment: (process.env.CASHFREE_ENV ?? "sandbox").toLowerCase() === "production" ? ("production" as const) : ("sandbox" as const),
     apiVersion: process.env.CASHFREE_API_VERSION ?? "2025-01-01",
   },
+  shopify: {
+    shopDomain: (process.env.SHOPIFY_SHOP_DOMAIN ?? "").replace(/^https?:\/\//, "").replace(/\/$/, "").split("/")[0],
+    clientId: process.env.SHOPIFY_CLIENT_ID ?? "",
+    clientSecret: process.env.SHOPIFY_CLIENT_SECRET ?? "",
+    adminAccessToken: process.env.SHOPIFY_ADMIN_ACCESS_TOKEN ?? "",
+    apiVersion: process.env.SHOPIFY_API_VERSION ?? "2025-01",
+    webhookSecret: process.env.SHOPIFY_WEBHOOK_SECRET ?? "",
+    storefrontAccessToken: process.env.SHOPIFY_STOREFRONT_ACCESS_TOKEN ?? "",
+    currency: (process.env.SHOPIFY_CURRENCY ?? "INR").toUpperCase(),
+  },
   s3: {
     bucket: process.env.S3_BUCKET ?? "",
     endpoint: process.env.AWS_ENDPOINT_URL_S3 ?? "",

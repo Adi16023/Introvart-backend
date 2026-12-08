@@ -11,6 +11,8 @@ import { loadPromoPopup } from "./promoPopup";
 import { loadPaymentSettings } from "./paymentSettings";
 import { cashfreeConfigured } from "./cashfree";
 import { loadHomepage, type HomepageConfig } from "./homepage";
+import { shopifyConfigured } from "./shopify/client";
+import { shopifyListProducts, shopifyListCollections } from "./shopify/catalog-read";
 
 const cardSelect = {
   id: true, slug: true, title: true, image: true, images: true,
@@ -88,19 +90,76 @@ async function buildStorefrontHome() {
   `) : [];
   const { capacity: _capacity, holidays: _holidays, colours, rooms: allRooms, partnerName, ...config } = settings;
   const content = await loadHomepageContent(homepage, settings);
+
+  let collectionCards = collections.map((item) => ({ ...item, image: canonicalMediaUrl(item.image), bannerImage: canonicalMediaUrl(item.bannerImage) }));
+  let trendingCards = trending.map((product) => card(config, product));
+  let newestCards = newest.map((product) => card(config, product));
+
+  if (shopifyConfigured()) {
+    try {
+      const [shopifyNewest, shopifyCollections] = await Promise.all([
+        shopifyListProducts({ page: 1, limit: 8, sort: "newest" }),
+        shopifyListCollections(),
+      ]);
+      if (shopifyCollections?.length) {
+        collectionCards = shopifyCollections.map((collection) => ({
+          slug: collection.slug,
+          title: collection.title,
+          lede: collection.lede,
+          image: collection.image,
+          menuPlacement: collection.menuPlacement,
+          createdAt: new Date(collection.createdAt),
+          pageSectionMode: collection.pageSectionMode,
+          bannerEyebrow: collection.bannerEyebrow,
+          bannerTitle: collection.bannerTitle,
+          bannerSubtitle: collection.bannerSubtitle,
+          bannerHref: collection.bannerHref,
+          bannerButtonLabel: collection.bannerButtonLabel,
+          bannerImage: collection.bannerImage,
+          relatedTitle: collection.relatedTitle,
+          relatedCollectionSlugs: collection.relatedCollectionSlugs,
+        }));
+      }
+      if (shopifyNewest?.items?.length) {
+        const cards = shopifyNewest.items.map((product) => ({
+          id: String(product.id),
+          slug: product.slug,
+          title: product.title,
+          image: product.image,
+          images: product.images,
+          fulfilment: product.fulfilment,
+          stock: product.stock,
+          rating: product.rating,
+          reviewCount: product.reviewCount,
+          giftCard: product.giftCard,
+          createdAt: new Date(product.createdAt || Date.now()),
+          fromPrice: product.fromPrice,
+          compareAtFromPrice: product.variants?.[0]?.compareAtPrice ?? null,
+          defaultVariantId: product.variants?.[0]?.id,
+          needsPersonalization: product.fulfilment === "personalized",
+          artist: { id: product.artist.id, name: product.artist.name },
+        }));
+        trendingCards = cards;
+        newestCards = cards;
+      }
+    } catch {
+      // Neon fallback already prepared above.
+    }
+  }
+
   return {
     config: { ...config, codEnabled: payments.codEnabled, onlinePayments: cashfreeConfigured() },
     colours, rooms: allRooms, partnerName,
     banners: banners.map((banner) => ({ ...banner, image: banner.image ? canonicalMediaUrl(banner.image) : "" })),
-    collections: collections.map((item) => ({ ...item, image: canonicalMediaUrl(item.image), bannerImage: canonicalMediaUrl(item.bannerImage) })),
+    collections: collectionCards,
     occasions,
     artists: artists.map((artist) => ({
       ...artist,
       portrait: artist.portrait ? canonicalMediaUrl(artist.portrait) : "",
       cover: artist.cover ? canonicalMediaUrl(artist.cover) : "",
     })),
-    trending: trending.map((product) => card(config, product)),
-    newest: newest.map((product) => card(config, product)),
+    trending: trendingCards,
+    newest: newestCards,
     roomHighlights: rooms.map((name) => {
       const row = roomRows.find((room) => room.name === name) ?? { name, count: 0, image: "" };
       return { ...row, image: row.image ? canonicalMediaUrl(row.image) : "" };

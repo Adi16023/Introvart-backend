@@ -16,6 +16,8 @@ import { fromPrice, loadConfig, pincodeInfo, unitPrice } from "../services/prici
 import { productInclude } from "../services/products";
 import { selectedVariant } from "../services/product-variants";
 import { loadStorefrontHome } from "../services/storefront";
+import { shopifyConfigured } from "../services/shopify/client";
+import { shopifyProductByHandle, shopifyListProducts, shopifyListCollections, shopifyCollectionByHandle } from "../services/shopify/catalog-read";
 
 export const publicRouter = Router();
 
@@ -115,6 +117,25 @@ publicRouter.get(["/products", "/products"], async (req, res) => {
 
 publicRouter.get(["/products/:slug", "/products/:slug"], async (req, res) => {
   const config = await loadConfig();
+  if (shopifyConfigured()) {
+    const shopify = await shopifyProductByHandle(param(req, "slug"));
+    if (shopify) {
+      const { artist, ...product } = shopify;
+      return void res.json({
+        ...product,
+        productOptions: product.options,
+        fromPrice: product.fromPrice,
+        artist: publicArtist({
+          ...artist,
+          bio: "", cover: "", portrait: "", styles: [], social: "",
+          commissionEnabled: false, mediums: [], priceFrom: product.fromPrice, turnaround: "", slots: 0,
+        }),
+        reviews: [],
+        related: [],
+        options: { sizes: config.sizes, materials: config.materials, frames: config.frames, personalizationFee: config.personalizationFee },
+      });
+    }
+  }
   const found = await prisma.product.findFirst({
     where: { OR: [{ slug: param(req, "slug") }, { id: param(req, "slug") }], status: "approved" },
     include: { artist: true, ...productInclude },
@@ -218,6 +239,10 @@ publicRouter.get("/search/settings", async (_req, res) => {
 });
 
 publicRouter.get("/collections", async (_req, res) => {
+  if (shopifyConfigured()) {
+    const shopify = await shopifyListCollections();
+    if (shopify) return void res.json(shopify);
+  }
   const collections = await prisma.collection.findMany({ orderBy: { sort: "asc" } });
   res.json(collections.map((collection) => ({
     ...collection,
@@ -227,6 +252,15 @@ publicRouter.get("/collections", async (_req, res) => {
 });
 
 publicRouter.get("/collections/:slug", async (req, res) => {
+  if (shopifyConfigured()) {
+    const collection = await shopifyCollectionByHandle(param(req, "slug"));
+    if (collection) {
+      const listed = await shopifyListProducts({ page: 1, limit: 100 });
+      const idSet = new Set(collection.ids);
+      const products = (listed?.items ?? []).filter((item) => idSet.has(String(item.id)) || idSet.has(item.slug));
+      return void res.json({ ...collection, products });
+    }
+  }
   const collection = await prisma.collection.findUnique({ where: { slug: param(req, "slug") } });
   if (!collection) throw notFound("Collection not found");
   const items = (await productsByIds(collection.ids)).filter((a) => a.status === "approved");

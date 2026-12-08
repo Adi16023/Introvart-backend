@@ -7,7 +7,7 @@ export type AdminRole = "moderator" | "support" | "operations" | "finance" | "ma
 
 const ACCESS: Record<AdminRole, string[] | "*"> = {
   super: "*",
-  moderator: ["", "moderation", "creators", "copyright", "reviews"],
+  moderator: ["", "moderation", "approvals", "creators", "copyright", "reviews"],
   support: ["", "customers", "orders", "support", "returns"],
   operations: ["", "orders", "print-jobs", "shipping", "returns"],
   finance: ["", "payments", "payouts", "finance", "gift-cards"],

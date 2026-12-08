@@ -146,6 +146,9 @@ model Product {
   returnable      Boolean  @default(true)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+  shopifyProductId String?  @unique
+  shopifySyncedAt  DateTime?
+  shopifySyncError String?
 
   reviews  Review[]
   variants ProductVariant[]
@@ -183,6 +186,7 @@ model ProductVariant {
   /** Per-variant product-spec overrides. Multi-select stores selected values in options + joined value. */
   specs               Json     @default("[]")
   sort                Int      @default(0)
+  shopifyVariantId    String?  @unique
 
   @@index([productId])
 }
@@ -413,6 +417,8 @@ model Order {
   settled        Boolean  @default(false) // gift card / credit / coupon already redeemed
   shippingBlocked Boolean @default(false)
   gatewayPaymentId String? // Cashfree payment reference once an online payment succeeds
+  shopifyOrderId   String?  @unique
+  shopifyOrderName String?
 
   items   OrderItem[]
   jobs    PrintJob[]
@@ -446,9 +452,11 @@ model OrderItem {
   personalization Json?
   awb             String?
   deliveredAt     DateTime?
+  shopifyLineItemId String?
 
   @@index([orderId])
   @@index([creatorId])
+  @@unique([orderId, shopifyLineItemId])
 }
 
 model PrintJob {
