@@ -148,8 +148,19 @@ function fulfilmentOf(product: { tags: string[]; metafieldFulfilment?: { value: 
     || (fulfilmentTag ? fulfilmentTag.slice("fulfilment:".length) : "platform_pod");
 }
 
-function mapProduct(product: ShopifyProduct, artist: ArtistRow) {
+async function neonIdsByShopifyProductId(shopifyIds: string[]) {
+  const ids = [...new Set(shopifyIds.filter(Boolean))];
+  if (!ids.length) return new Map<string, string>();
+  const rows = await prisma.product.findMany({
+    where: { shopifyProductId: { in: ids } },
+    select: { id: true, shopifyProductId: true },
+  });
+  return new Map(rows.map((row) => [row.shopifyProductId!, row.id]));
+}
+
+function mapProduct(product: ShopifyProduct, artist: ArtistRow, neonId?: string | null) {
   const fulfilment = fulfilmentOf(product);
+  const shopifyProductId = numericIdFromGid(product.id);
   const images = (product.images?.nodes ?? []).map((image, index) => ({
     src: image.url,
     position: index + 1,
@@ -186,7 +197,8 @@ function mapProduct(product: ShopifyProduct, artist: ArtistRow) {
   const fromPrice = prices.length ? Math.min(...prices) : 0;
   const { boostedUntil: _b, suspended: _s, ...publicArtist } = artist;
   return {
-    id: numericIdFromGid(product.id) || product.id,
+    // Prefer Neon id so wishlist/recent/cart keep working against the dual-backend mapping.
+    id: neonId || shopifyProductId || product.id,
     slug: product.handle,
     title: product.title,
     artistId: artist.id,
@@ -231,13 +243,14 @@ function mapProduct(product: ShopifyProduct, artist: ArtistRow) {
     variants,
     artist: publicArtist,
     fromPrice: Math.round(fromPrice),
-    shopifyProductId: numericIdFromGid(product.id),
+    shopifyProductId,
   };
 }
 
 /** Grid/card payload — enough for catalogue UI; PDP loads full detail by handle. */
-function mapProductCard(product: ShopifyCardProduct, artist: ArtistRow) {
+function mapProductCard(product: ShopifyCardProduct, artist: ArtistRow, neonId?: string | null) {
   const fulfilment = fulfilmentOf(product);
+  const shopifyProductId = numericIdFromGid(product.id);
   const images = (product.images?.nodes ?? []).slice(0, 2).map((image, index) => ({
     src: image.url,
     position: index + 1,
@@ -252,7 +265,7 @@ function mapProductCard(product: ShopifyCardProduct, artist: ArtistRow) {
   const inventory = product.totalInventory ?? 0;
   const { boostedUntil: _b, suspended: _s, ...publicArtist } = artist;
   return {
-    id: numericIdFromGid(product.id) || product.id,
+    id: neonId || shopifyProductId || product.id,
     slug: product.handle,
     title: product.title,
     artistId: artist.id,
@@ -287,7 +300,7 @@ function mapProductCard(product: ShopifyCardProduct, artist: ArtistRow) {
     artist: publicArtist,
     fromPrice,
     compareAtFromPrice,
-    shopifyProductId: numericIdFromGid(product.id),
+    shopifyProductId,
   };
 }
 
@@ -345,8 +358,15 @@ export async function shopifyListProducts(input: {
 
   const start = (input.page - 1) * pageSize;
   const pageNodes = nodes.slice(start, start + pageSize);
-  const artists = await artistLookupMany(pageNodes);
-  const items = pageNodes.map((product, index) => mapProductCard(product, artists[index]!));
+  const shopifyIds = pageNodes.map((product) => numericIdFromGid(product.id)).filter(Boolean) as string[];
+  const [artists, neonIds] = await Promise.all([
+    artistLookupMany(pageNodes),
+    neonIdsByShopifyProductId(shopifyIds),
+  ]);
+  const items = pageNodes.map((product, index) => {
+    const shopifyId = numericIdFromGid(product.id);
+    return mapProductCard(product, artists[index]!, shopifyId ? neonIds.get(shopifyId) : null);
+  });
   return { total, page: input.page, limit: pageSize, items };
 }
 
@@ -360,8 +380,12 @@ export async function shopifyProductByHandle(handle: string) {
   );
   const product = data.productByHandle;
   if (!product || product.status !== "ACTIVE") return null;
-  const artist = await artistLookup(product.metafieldArtist?.value ?? null, product.vendor);
-  return mapProduct(product, artist);
+  const shopifyId = numericIdFromGid(product.id);
+  const [artist, neonIds] = await Promise.all([
+    artistLookup(product.metafieldArtist?.value ?? null, product.vendor),
+    neonIdsByShopifyProductId(shopifyId ? [shopifyId] : []),
+  ]);
+  return mapProduct(product, artist, shopifyId ? neonIds.get(shopifyId) : null);
 }
 
 function presentCollection(
@@ -452,8 +476,15 @@ export async function shopifyCollectionByHandle(handle: string) {
   if (!collection) return null;
 
   const active = collection.products.nodes.filter((product) => product.status === "ACTIVE");
-  const artists = await artistLookupMany(active);
-  const products = active.map((product, index) => mapProductCard(product, artists[index]!));
+  const shopifyIds = active.map((product) => numericIdFromGid(product.id)).filter(Boolean) as string[];
+  const [artists, neonIds] = await Promise.all([
+    artistLookupMany(active),
+    neonIdsByShopifyProductId(shopifyIds),
+  ]);
+  const products = active.map((product, index) => {
+    const shopifyId = numericIdFromGid(product.id);
+    return mapProductCard(product, artists[index]!, shopifyId ? neonIds.get(shopifyId) : null);
+  });
 
   return {
     ...presentCollection({ ...collection, products: { nodes: active } }),

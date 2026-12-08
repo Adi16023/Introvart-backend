@@ -11,6 +11,7 @@ import { loadSearchSettings } from "../services/searchSettings";
 import { cashfreeConfigured } from "../services/cashfree";
 import { loadPaymentSettings } from "../services/paymentSettings";
 import { productsByIds, listProducts, matches, present, type ProductWithArtist } from "../services/catalog";
+import { resolveNeonProductId } from "../services/catalog-resolve";
 import { balanceOf, issueGiftCard } from "../services/giftcards";
 import { fromPrice, loadConfig, pincodeInfo, unitPrice } from "../services/pricing";
 import { productInclude } from "../services/products";
@@ -189,7 +190,10 @@ const quoteBody = z.object({
 publicRouter.post("/pricing/quote", async (req, res) => {
   const body = parse(quoteBody, req.body);
   const config = await loadConfig();
-  const product = body.productId ? await prisma.product.findUnique({ where: { id: body.productId }, include: { variants: true } }) : null;
+  const neonProductId = body.productId ? await resolveNeonProductId(body.productId) : null;
+  const product = neonProductId
+    ? await prisma.product.findUnique({ where: { id: neonProductId }, include: { variants: true } })
+    : null;
   if (body.productId && !product) throw notFound("Product not found");
   const variant = selectedVariant(product?.variants ?? [], body.variantId);
   const price = variant?.price ?? unitPrice(config, {

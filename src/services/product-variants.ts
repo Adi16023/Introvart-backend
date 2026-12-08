@@ -10,7 +10,9 @@ export function selectedVariant(variants: ProductVariant[], variantId?: string |
     if (variantId) throw badRequest("This product has no variants");
     return null;
   }
-  const found = variants.find((variant) => variant.id === variantId);
+  const found = variants.find(
+    (variant) => variant.id === variantId || variant.shopifyVariantId === variantId,
+  );
   if (!found) throw badRequest("Choose a valid product variant");
   return found;
 }

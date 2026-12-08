@@ -4,6 +4,7 @@ import { json, prisma } from "../lib/db";
 import { badRequest, conflict, notFound, param, parse, uid } from "../lib/http";
 import { needCustomer, needOwner } from "../lib/identity";
 import { productsByIds } from "../services/catalog";
+import { resolveNeonArtistId, resolveNeonProductId } from "../services/catalog-resolve";
 import { computeTotals, loadPricedCart } from "../services/cart";
 import { commissions } from "../services/commissions";
 import { resolveMedia, resolveOne } from "../lib/media";
@@ -255,7 +256,10 @@ shopRouter.post("/cart/items", async (req, res) => {
   let data: { productId: string | null; title: string; artistName: string; image: string; fulfilment: string };
   let chosenVariant: ProductVariant | null = null;
   if (body.productId) {
-    const product = await prisma.product.findFirst({ where: { id: body.productId, status: "approved", artist: { suspended: false } }, include: { artist: true, variants: true } });
+    const neonProductId = await resolveNeonProductId(body.productId);
+    const product = neonProductId
+      ? await prisma.product.findFirst({ where: { id: neonProductId, status: "approved", artist: { suspended: false } }, include: { artist: true, variants: true } })
+      : null;
     if (!product) throw notFound("Product not available");
     if (product.giftCard) throw badRequest("Purchase gift cards through the gift-card page");
     const variant = selectedVariant(product.variants, body.variantId);
@@ -287,8 +291,9 @@ shopRouter.post("/cart/items", async (req, res) => {
     data = { productId: null, title: body.title, artistName: body.artistName ?? "Your photograph", image, fulfilment: "custom_print" };
   }
 
+  const resolvedVariantId = chosenVariant?.id ?? body.variantId ?? null;
   const candidates = await prisma.cartItem.findMany({
-    where: { ownerId: req.ownerId!, productId: data.productId, variantId: body.variantId ?? null, title: data.title, sizeId: body.sizeId, materialId: body.materialId, frameId: body.frameId },
+    where: { ownerId: req.ownerId!, productId: data.productId, variantId: resolvedVariantId, title: data.title, sizeId: body.sizeId, materialId: body.materialId, frameId: body.frameId },
   });
   const existing = candidates.find((item) => JSON.stringify(item.personalization ?? {}) === JSON.stringify(body.personalization ?? {}));
   if (existing) {
@@ -303,7 +308,7 @@ shopRouter.post("/cart/items", async (req, res) => {
       id: uid("CI"),
       ownerId: req.ownerId!,
       ...data,
-      variantId: body.variantId,
+      variantId: resolvedVariantId,
       sizeId: body.sizeId,
       materialId: body.materialId,
       frameId: body.frameId,
@@ -493,19 +498,19 @@ shopRouter.post("/reviews", async (req, res) => {
     }),
     req.body,
   );
-  const product = await prisma.product.findUnique({ where: { id: body.productId } });
-  if (!product) throw notFound("Product not found");
+  const productId = await resolveNeonProductId(body.productId);
+  if (!productId) throw notFound("Product not found");
   const customer = req.customerId ? await prisma.customer.findUnique({ where: { id: req.customerId } }) : null;
   const author = customer?.name ?? body.author;
   if (!author) throw badRequest("Tell us your name");
-  const duplicate = await prisma.review.findFirst({ where: { productId: body.productId, ownerId: req.ownerId } });
+  const duplicate = await prisma.review.findFirst({ where: { productId, ownerId: req.ownerId } });
   if (duplicate) throw conflict("You already reviewed this work");
   const bought = await prisma.orderItem.count({
-    where: { productId: body.productId, status: { in: ["shipped", "delivered"] }, order: { OR: [{ ownerId: req.ownerId }, ...(req.customerId ? [{ customerId: req.customerId }] : [])] } },
+    where: { productId, status: { in: ["shipped", "delivered"] }, order: { OR: [{ ownerId: req.ownerId }, ...(req.customerId ? [{ customerId: req.customerId }] : [])] } },
   });
   const photo = body.photo ? await resolveOne(req, body.photo, ["review"], "photo") : undefined;
   const review = await prisma.review.create({
-    data: { id: uid("RV"), productId: body.productId, ownerId: req.ownerId, author, rating: body.rating, text: body.text, photo, status: "pending", verified: bought > 0 },
+    data: { id: uid("RV"), productId, ownerId: req.ownerId, author, rating: body.rating, text: body.text, photo, status: "pending", verified: bought > 0 },
   });
   res.status(201).json(review);
 });
@@ -554,14 +559,18 @@ shopRouter.get("/me/wishlist", async (req, res) => {
 });
 
 shopRouter.put("/me/wishlist/:productId", async (req, res) => {
-  const productId = param(req, "productId");
-  if (!(await prisma.product.findUnique({ where: { id: productId }, select: { id: true } }))) throw notFound("Product not found");
+  const productId = await resolveNeonProductId(param(req, "productId"));
+  if (!productId) throw notFound("Product not found");
   await prisma.wishlistItem.upsert({ where: { ownerId_productId: { ownerId: req.ownerId!, productId } }, create: { ownerId: req.ownerId!, productId }, update: {} });
   res.status(204).end();
 });
 
 shopRouter.delete("/me/wishlist/:productId", async (req, res) => {
-  await prisma.wishlistItem.deleteMany({ where: { ownerId: req.ownerId, productId: param(req, "productId") } });
+  const raw = param(req, "productId");
+  const productId = await resolveNeonProductId(raw);
+  await prisma.wishlistItem.deleteMany({
+    where: { ownerId: req.ownerId, productId: { in: productId && productId !== raw ? [raw, productId] : [raw] } },
+  });
   res.status(204).end();
 });
 
@@ -572,14 +581,18 @@ shopRouter.get("/me/follows", async (req, res) => {
 });
 
 shopRouter.put("/me/follows/:artistId", async (req, res) => {
-  const artistId = param(req, "artistId");
-  if (!(await prisma.artist.findUnique({ where: { id: artistId }, select: { id: true } }))) throw notFound("Artist not found");
+  const artistId = await resolveNeonArtistId(param(req, "artistId"));
+  if (!artistId) throw notFound("Artist not found");
   await prisma.follow.upsert({ where: { ownerId_artistId: { ownerId: req.ownerId!, artistId } }, create: { ownerId: req.ownerId!, artistId }, update: {} });
   res.status(204).end();
 });
 
 shopRouter.delete("/me/follows/:artistId", async (req, res) => {
-  await prisma.follow.deleteMany({ where: { ownerId: req.ownerId, artistId: param(req, "artistId") } });
+  const raw = param(req, "artistId");
+  const artistId = await resolveNeonArtistId(raw);
+  await prisma.follow.deleteMany({
+    where: { ownerId: req.ownerId, artistId: { in: artistId && artistId !== raw ? [raw, artistId] : [raw] } },
+  });
   res.status(204).end();
 });
 
@@ -589,8 +602,8 @@ shopRouter.get("/me/recent", async (req, res) => {
 });
 
 shopRouter.post("/me/recent/:productId", async (req, res) => {
-  const productId = param(req, "productId");
-  if (!(await prisma.product.findUnique({ where: { id: productId }, select: { id: true } }))) throw notFound("Product not found");
+  const productId = await resolveNeonProductId(param(req, "productId"));
+  if (!productId) throw notFound("Product not found");
   await prisma.recentView.upsert({ where: { ownerId_productId: { ownerId: req.ownerId!, productId } }, create: { ownerId: req.ownerId!, productId }, update: { at: new Date() } });
   res.status(204).end();
 });
