@@ -169,26 +169,35 @@ export async function shopifyListProducts(input: {
   sort?: string;
 }) {
   if (!shopifyConfigured()) return null;
-  const first = Math.min(100, input.limit);
+  const pageSize = Math.min(100, Math.max(1, input.limit));
   // Admin API search query syntax
-  const parts = ['status:active'];
+  const parts = ["status:active"];
   if (input.q?.trim()) parts.push(`title:*${input.q.trim()}*`);
   const query = parts.join(" ");
   const reverse = input.sort === "newest" || input.sort === "price-desc";
   const sortKey = input.sort === "newest" ? "CREATED_AT" : "TITLE";
-  const data = await shopifyAdminGraphql<{
-    products: { nodes: ShopifyProduct[]; pageInfo: { hasNextPage: boolean } };
-  }>(
-    `query($first: Int!, $query: String, $sortKey: ProductSortKeys!, $reverse: Boolean!) {
-      products(first: $first, query: $query, sortKey: $sortKey, reverse: $reverse) {
-        pageInfo { hasNextPage }
-        nodes { ${PRODUCT_FIELDS} }
-      }
-    }`,
-    { first: Math.min(250, Math.max(first * Math.max(1, input.page), first)), query, sortKey, reverse },
-  );
+  // Fetch enough nodes to slice the requested page, plus an accurate catalogue total for pagination UI.
+  const fetchCount = Math.min(250, Math.max(pageSize * Math.max(1, input.page), pageSize));
+  const [data, countData] = await Promise.all([
+    shopifyAdminGraphql<{
+      products: { nodes: ShopifyProduct[]; pageInfo: { hasNextPage: boolean } };
+    }>(
+      `query($first: Int!, $query: String, $sortKey: ProductSortKeys!, $reverse: Boolean!) {
+        products(first: $first, query: $query, sortKey: $sortKey, reverse: $reverse) {
+          pageInfo { hasNextPage }
+          nodes { ${PRODUCT_FIELDS} }
+        }
+      }`,
+      { first: fetchCount, query, sortKey, reverse },
+    ),
+    shopifyAdminGraphql<{ productsCount: { count: number } }>(
+      `query($query: String) { productsCount(query: $query) { count } }`,
+      { query },
+    ),
+  ]);
 
   let nodes = data.products.nodes;
+  let total = countData.productsCount?.count ?? nodes.length;
   if (input.artist) {
     const artist = await prisma.artist.findFirst({
       where: { OR: [{ slug: input.artist }, { id: input.artist }] },
@@ -200,16 +209,17 @@ export async function shopifyListProducts(input: {
       if (artist) return product.vendor.toLowerCase() === artist.name.toLowerCase();
       return product.vendor.toLowerCase() === input.artist!.toLowerCase() || product.handle.includes(input.artist!);
     });
+    total = nodes.length;
   }
 
-  const start = (input.page - 1) * input.limit;
-  const pageNodes = nodes.slice(start, start + input.limit);
+  const start = (input.page - 1) * pageSize;
+  const pageNodes = nodes.slice(start, start + pageSize);
   const items = [];
   for (const product of pageNodes) {
     const artist = await artistLookup(product.metafieldArtist?.value ?? null, product.vendor);
     items.push(mapProduct(product, artist));
   }
-  return { total: nodes.length, page: input.page, limit: input.limit, items };
+  return { total, page: input.page, limit: pageSize, items };
 }
 
 export async function shopifyProductByHandle(handle: string) {
