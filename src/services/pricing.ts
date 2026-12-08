@@ -108,7 +108,8 @@ const rupees = (value: number) => `₹${value.toLocaleString("en-IN")}`;
 
 export function couponDiscount(coupon: CouponRow | null, subtotal: number, shipping: number, context?: CouponContext) {
   const fail = (message: string) => ({ ok: false as const, discount: 0, shippingOff: 0, message });
-  if (!coupon || !coupon.active || (coupon.usageLimit !== null && coupon.used >= coupon.usageLimit)) return fail("That code is not active");
+  if (!coupon) return fail("That code is not valid");
+  if (!coupon.active || (coupon.usageLimit !== null && coupon.used >= coupon.usageLimit)) return fail("That code is not active");
   const now = context?.now ?? new Date();
   if (coupon.startsAt && coupon.startsAt > now) return fail("That code is not active yet");
   if (coupon.endsAt && coupon.endsAt < now) return fail("That code has expired");
