@@ -101,6 +101,11 @@ model Customer {
 }
 
 // ───────── Catalogue ─────────
+// OWNERSHIP (Shopify dual-backend):
+// - Live storefront catalog (ACTIVE products, collections, discounts) → Shopify Admin API
+// - Neon Product / ProductVariant = artist submission + Approvals staging + shopifyProductId bridge
+// - Neon Collection / Coupon are LEGACY for public catalogue/offers (Shopify is SoR when configured)
+// - Do not drop Product yet — Approvals + cart/wishlist/recent resolve through Neon ids
 
 model Product {
   id              String   @id
@@ -210,6 +215,7 @@ model Review {
   @@index([productId, status])
 }
 
+/** @deprecated Live collections come from Shopify. Kept for homepage curated links / Neon fallback only. */
 model Collection {
   slug                   String   @id
   title                  String
@@ -292,6 +298,10 @@ model MenuConfig {
   updatedAt DateTime @updatedAt
 }
 
+/**
+ * @deprecated Storefront /offers reads Shopify discounts when configured.
+ * Still used for: creator referral codes + checkout totals until Shopify discount codes are wired into cart.
+ */
 model Coupon {
   code            String    @id
   label           String
@@ -389,6 +399,8 @@ model Saved {
 }
 
 // ───────── Orders ─────────
+// Shopify is SoR for customer-facing order history long-term; Neon Order/OrderItem still power
+// Velocity shipping, returns, print jobs, artist payouts, and Shopify webhook ingest (shopifyOrderId).
 
 model Order {
   id             String   @id

@@ -225,6 +225,7 @@ adminRouter.put("/pricing", needAdmin("pricing"), async (req, res) => res.json(a
 
 // ───────── orders, print jobs, shipping ─────────
 
+// Customer-facing order UI lives in Shopify Admin. Neon /admin/orders remains for Velocity shipping linkage.
 adminRouter.get("/orders", needAdmin("orders"), async (req, res) => {
   const query = parse(page.extend({ q: z.string().optional(), payment: z.string().optional(), status: z.string().optional() }), req.query);
   const where = {

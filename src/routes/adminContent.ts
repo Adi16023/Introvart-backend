@@ -166,40 +166,11 @@ async function assertRelatedCollections(slug: string | null, related: string[]) 
   return slugs;
 }
 
-adminContentRouter.post("/cms/collections__shopify", needAdmin("cms"), async (req, res) => {
-  const body = parse(collectionBody, req.body);
-  const slug = slugify(body.title);
-  if (await prisma.collection.findUnique({ where: { slug } })) throw conflict("A collection with that title exists");
-  const image = body.image ? await resolveOne(req, body.image, ["cms"]) : "";
-  const bannerImage = body.bannerImage ? await resolveOne(req, body.bannerImage, ["cms"]) : "";
-  const relatedCollectionSlugs = await assertRelatedCollections(slug, body.relatedCollectionSlugs);
-  const collection = await prisma.collection.create({ data: { slug, ...body, image, bannerImage, relatedCollectionSlugs } });
-  invalidateStorefrontHome();
-  await audit(prisma, actorLabel(req), `Created collection "${collection.title}"`);
-  res.status(201).json(presentCollection(collection));
-});
-
-adminContentRouter.patch("/cms/collections__shopify/:slug", needAdmin("cms"), async (req, res) => {
-  const slug = param(req, "slug");
-  const body = parse(collectionBody.partial(), req.body);
-  if (body.image) body.image = await resolveOne(req, body.image, ["cms"]);
-  if (body.bannerImage) body.bannerImage = await resolveOne(req, body.bannerImage, ["cms"]);
-  if (body.relatedCollectionSlugs) body.relatedCollectionSlugs = await assertRelatedCollections(slug, body.relatedCollectionSlugs);
-  const collection = await prisma.collection.update({ where: { slug }, data: body });
-  invalidateStorefrontHome();
-  await audit(prisma, actorLabel(req), `Updated collection "${collection.title}"`);
-  res.json(presentCollection(collection));
-});
-
-adminContentRouter.delete("/cms/collections__shopify/:slug", needAdmin("cms"), async (req, res) => {
-  const slug = param(req, "slug");
-  const existing = await prisma.collection.findUnique({ where: { slug } });
-  if (!existing) throw notFound("Collection not found");
-  await prisma.collection.delete({ where: { slug } });
-  invalidateStorefrontHome();
-  await audit(prisma, actorLabel(req), `Deleted collection "${existing.title}"`);
-  res.status(204).end();
-});
+// Neon collection CRUD retired — live collections are managed in Shopify Admin.
+// Homepage "Shop collections" links use Shopify handles; do not recreate Neon Collection rows for catalogue.
+// adminContentRouter.post("/cms/collections", …)
+// adminContentRouter.patch("/cms/collections/:slug", …)
+// adminContentRouter.delete("/cms/collections/:slug", …)
 
 const occasionBody = z.object({ title: z.string().min(2).max(60), lede: z.string().max(300).default(""), sort: z.coerce.number().int().default(0) });
 
@@ -286,52 +257,18 @@ const couponStatus = (coupon: { active: boolean; used: number; usageLimit: numbe
 const withStatus = <T extends { active: boolean; used: number; usageLimit: number | null; startsAt: Date | null; endsAt: Date | null; artistId: string | null }>(coupon: T) =>
   ({ ...coupon, status: couponStatus(coupon), source: coupon.artistId ? "creator" : "store" });
 
+// Store-level Neon discounts retired — create/edit codes & automatic discounts in Shopify Admin.
+// /offers on the storefront reads Shopify. Checkout still accepts Neon Coupon rows until Shopify codes are wired into totals.
 adminContentRouter.get("/discounts", needAdmin("promotions"), async (_req, res) => {
-  res.json((await prisma.coupon.findMany({ orderBy: { createdAt: "desc" } })).map(withStatus));
+  res.json({
+    managedIn: "shopify",
+    message: "Store discounts are managed in Shopify Admin. Neon coupons are legacy / creator-only.",
+    coupons: (await prisma.coupon.findMany({ orderBy: { createdAt: "desc" } })).map(withStatus),
+  });
 });
-
-adminContentRouter.post("/coupons", needAdmin("promotions"), async (req, res) => {
-  const body = parse(couponCreate, req.body);
-  const data = {
-    code: body.code, label: body.label, kind: body.kind, value: body.kind === "shipping" ? 0 : body.value,
-    min: body.min ?? 0, usageLimit: body.usageLimit ?? null, active: body.active ?? true,
-    oncePerCustomer: body.oncePerCustomer ?? false, startsAt: body.startsAt ?? null, endsAt: body.endsAt ?? null,
-    collectionSlugs: [...new Set(body.collectionSlugs ?? [])],
-  };
-  await assertCouponRules(data);
-  if (await prisma.coupon.findFirst({ where: { code: { equals: data.code, mode: "insensitive" } } })) throw conflict("That code already exists");
-  const coupon = await prisma.coupon.create({ data });
-  await audit(prisma, actorLabel(req), `Created discount code ${coupon.code}`);
-  res.status(201).json(withStatus(coupon));
-});
-
-adminContentRouter.patch("/coupons/:code", needAdmin("promotions"), async (req, res) => {
-  const patch = parse(couponPatch, req.body);
-  const existing = await prisma.coupon.findUnique({ where: { code: param(req, "code") } });
-  if (!existing) throw notFound("Discount code not found");
-  const merged = { ...existing, ...patch };
-  if (merged.kind === "shipping") merged.value = 0;
-  if (patch.collectionSlugs) merged.collectionSlugs = [...new Set(patch.collectionSlugs)];
-  await assertCouponRules(merged);
-  const { code: _code, createdAt: _createdAt, artistId: _artistId, used: _used, ...data } = merged;
-  const coupon = await prisma.coupon.update({ where: { code: existing.code }, data });
-  await audit(prisma, actorLabel(req), `Updated discount code ${coupon.code}`);
-  res.json(withStatus(coupon));
-});
-
-// A code that has been redeemed is only switched off so past orders keep their reference.
-adminContentRouter.delete("/coupons/:code", needAdmin("promotions"), async (req, res) => {
-  const existing = await prisma.coupon.findUnique({ where: { code: param(req, "code") } });
-  if (!existing) throw notFound("Discount code not found");
-  if (existing.used > 0) {
-    await prisma.coupon.update({ where: { code: existing.code }, data: { active: false } });
-    await audit(prisma, actorLabel(req), `Deactivated discount code ${existing.code}`);
-    return void res.json({ deleted: false });
-  }
-  await prisma.coupon.delete({ where: { code: existing.code } });
-  await audit(prisma, actorLabel(req), `Deleted discount code ${existing.code}`);
-  res.json({ deleted: true });
-});
+// adminContentRouter.post("/coupons", …)
+// adminContentRouter.patch("/coupons/:code", …)
+// adminContentRouter.delete("/coupons/:code", …)
 
 adminContentRouter.get("/cms/announcement", needAdmin("cms"), async (_req, res) => {
   res.json(await loadAnnouncement());
