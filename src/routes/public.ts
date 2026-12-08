@@ -116,9 +116,14 @@ publicRouter.get("/home", async (_req, res) => {
 });
 
 publicRouter.get("/offers", async (_req, res) => {
-  // Storefront offers come from Shopify only (automatic + code discounts / offer tags).
+  // Code-only promo list for cart "View all" / offers UI (never automatic collection discounts).
   if (shopifyConfigured()) {
-    return void res.json(await listShopifyOffers());
+    try {
+      const shopifyOffers = await listShopifyOffers();
+      if (shopifyOffers.length) return void res.json(shopifyOffers);
+    } catch {
+      /* fall through to Neon mirrors when read_discounts is unavailable */
+    }
   }
   const now = new Date();
   const coupons = await prisma.coupon.findMany({
@@ -129,7 +134,11 @@ publicRouter.get("/offers", async (_req, res) => {
     },
     orderBy: { createdAt: "asc" },
   });
-  res.json(coupons.filter((c) => c.usageLimit === null || c.used < c.usageLimit).map(({ code, label, kind, value, min }) => ({ code, label, kind, value, min })));
+  res.json(
+    coupons
+      .filter((c) => c.usageLimit === null || c.used < c.usageLimit)
+      .map(({ code, label, kind, value, min }) => ({ code, label, kind, value, min })),
+  );
 });
 
 publicRouter.get(["/products", "/products"], async (req, res) => {
