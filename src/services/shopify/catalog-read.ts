@@ -271,7 +271,9 @@ function mapProductCard(product: ShopifyCardProduct, artist: ArtistRow) {
     royaltyRate: 0.15,
     rating: 0,
     reviewCount: 0,
-    stock: inventory > 0 ? inventory : 0,
+    // POD/untracked inventory often reports 0 in Shopify — null means made-to-order (not Sold).
+    // Art cards only show Sold when stock === 0; null allows the New badge for recent createdAt.
+    stock: inventory > 0 ? inventory : null,
     status: "approved" as const,
     tags: product.tags,
     vendor: product.vendor,
