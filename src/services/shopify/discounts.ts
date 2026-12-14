@@ -9,6 +9,8 @@ export type StorefrontOffer = {
   min: number;
   /** Automatic discounts have no checkout code. */
   automatic?: boolean;
+  /** Human-readable terms from Shopify (eligibility, minimum, limits, stacking, dates). */
+  details?: string[];
 };
 
 type CollectionDiscount = {
@@ -147,6 +149,86 @@ async function loadCodeOffers(): Promise<StorefrontOffer[]> {
   return offers;
 }
 
+function shortDate(iso?: string | null) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+}
+
+/** Best-effort extra terms for each code. Any failure just leaves the offers without details. */
+async function loadCodeOfferDetails(): Promise<Map<string, string[]>> {
+  const result = new Map<string, string[]>();
+  try {
+    const data = await shopifyAdminGraphql<{
+      codeDiscountNodes: {
+        nodes: Array<{
+          codeDiscount?: {
+            codes?: { nodes: Array<{ code: string }> };
+            startsAt?: string | null;
+            endsAt?: string | null;
+            usageLimit?: number | null;
+            appliesOncePerCustomer?: boolean | null;
+            customerSelection?: { __typename?: string } | null;
+            combinesWith?: { orderDiscounts?: boolean; productDiscounts?: boolean; shippingDiscounts?: boolean } | null;
+            minimumRequirement?: {
+              __typename?: string;
+              greaterThanOrEqualToSubtotal?: { amount: string } | null;
+              greaterThanOrEqualToQuantity?: string | null;
+            } | null;
+          } | null;
+        }>;
+      };
+    }>(`query {
+      codeDiscountNodes(first: 50, query: "status:active") {
+        nodes {
+          codeDiscount {
+            ... on DiscountCodeBasic {
+              codes(first: 1) { nodes { code } }
+              startsAt
+              endsAt
+              usageLimit
+              appliesOncePerCustomer
+              customerSelection { __typename }
+              combinesWith { orderDiscounts productDiscounts shippingDiscounts }
+              minimumRequirement {
+                __typename
+                ... on DiscountMinimumSubtotal { greaterThanOrEqualToSubtotal { amount } }
+                ... on DiscountMinimumQuantity { greaterThanOrEqualToQuantity }
+              }
+            }
+          }
+        }
+      }
+    }`);
+    for (const node of data.codeDiscountNodes.nodes) {
+      const d = node.codeDiscount;
+      const code = d?.codes?.nodes?.[0]?.code;
+      if (!d || !code) continue;
+      const lines: string[] = [];
+      const type = d.customerSelection?.__typename ?? "";
+      lines.push(/Customers$/.test(type) ? "Specific customers only" : /Segments?$/.test(type) || /Groups?$/.test(type) ? "Selected customer groups only" : "All customers");
+      const subtotal = Math.round(Number(d.minimumRequirement?.greaterThanOrEqualToSubtotal?.amount || 0));
+      const quantity = Number(d.minimumRequirement?.greaterThanOrEqualToQuantity || 0);
+      lines.push(subtotal > 0 ? `Minimum purchase of ₹${subtotal}` : quantity > 0 ? `Minimum ${quantity} items` : "No minimum purchase requirement");
+      if (d.usageLimit) lines.push(`Limited to ${d.usageLimit} uses`);
+      else lines.push("No usage limits");
+      if (d.appliesOncePerCustomer) lines.push("One use per customer");
+      const combine = d.combinesWith;
+      const combinable = [combine?.productDiscounts && "product", combine?.orderDiscounts && "order", combine?.shippingDiscounts && "shipping"].filter(Boolean);
+      lines.push(combinable.length ? `Can combine with ${combinable.join(", ")} discounts` : "Can't combine with other discounts");
+      const from = shortDate(d.startsAt);
+      const to = shortDate(d.endsAt);
+      if (to) lines.push(from ? `Valid ${from} to ${to}` : `Ends ${to}`);
+      else if (from) lines.push(`Active from ${from}`);
+      result.set(code.toLowerCase(), lines);
+    }
+  } catch {
+    /* details are optional */
+  }
+  return result;
+}
+
 async function productIdsForCollection(handle: string): Promise<string[]> {
   const data = await shopifyAdminGraphql<{
     collectionByHandle: { products: { nodes: Array<{ id: string }> } } | null;
@@ -207,7 +289,10 @@ async function refreshDiscountCache() {
       loadCodeOffers(),
     ]);
     // Manual offers = code discounts only. Automatic collection/product discounts stay on product/cart lines.
-    offers = codeOffers.filter((offer) => Boolean(offer.code?.trim()) && !offer.automatic);
+    const details = await loadCodeOfferDetails();
+    offers = codeOffers
+      .filter((offer) => Boolean(offer.code?.trim()) && !offer.automatic)
+      .map((offer) => ({ ...offer, details: details.get(offer.code.toLowerCase()) }));
     for (const discount of collectionDiscounts) {
       const label = badgeFor(discount.title, discount.percent);
       for (const handle of discount.collectionHandles) {
