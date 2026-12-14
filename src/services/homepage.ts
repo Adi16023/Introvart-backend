@@ -22,6 +22,11 @@ const cardSchema = z.object({
   split: z.enum(["none", "image-right", "image-left"]).default("none"),
   panelColor: hex.default("#000000"),
   panelTextColor: hex.default("#ffffff"),
+  mobileOverride: z.boolean().optional(),
+  mobileSplit: z.enum(["none", "image-top", "image-bottom"]).optional(),
+  mobileAlign: z.enum(["left", "center", "right"]).optional(),
+  mobileValign: z.enum(["top", "middle", "bottom"]).optional(),
+  mobileShowText: z.boolean().optional(),
 });
 export const homepageSectionSchema = z.object({
   id, type: z.enum(["hero", "links", "products", "rooms", "artists", "colours", "occasions", "collections", "recent", "promotion", "deals", "cards", "text", "benefits", "spacer"]),
