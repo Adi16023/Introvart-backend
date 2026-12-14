@@ -42,6 +42,7 @@ export const homepageSectionSchema = z.object({
   /** Hero / image cards shown as an auto-playing slideshow. */
   slideshow: z.boolean().default(false),
   slideSeconds: z.number().int().min(2).max(15).default(5),
+  fullWidth: z.boolean().optional(),
 }).refine((section) => section.type !== "products" || section.source !== "collection" || Boolean(section.collectionSlug), "Choose a collection");
 export const homepageSchema = z.object({
   version: z.literal(1),
