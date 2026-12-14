@@ -431,6 +431,12 @@ model Config {
   id                 Int      @id @default(1)
   taxRate            Float    @default(0.12)
   freeShippingOver   Int      @default(2999)
+  /// Saved checkpoints for the cart progress bar: [{ amount, label }].
+  freeShippingMilestones Json?
+  cartTimerEnabled   Boolean  @default(true)
+  cartTimerMinutes   Int      @default(5)
+  cartTimerMessage   String   @default("Hurry! Your cart is waiting!")
+  cartTimerBanner    String   @default("")
   standardShipping   Int      @default(149)
   expressShipping    Int      @default(349)
   codLimit           Int      @default(5000)

@@ -264,6 +264,11 @@ const catalogueBody = z.object({ sizes: sizes.optional(), materials: materials.o
 const pricingBody = z.object({
   taxRate: z.coerce.number().min(0).max(0.5).optional(),
   freeShippingOver: z.coerce.number().int().min(0).optional(),
+  freeShippingMilestones: z.array(z.object({ amount: z.coerce.number().int().min(1), label: z.string().max(40) })).max(6).optional(),
+  cartTimerEnabled: z.boolean().optional(),
+  cartTimerMinutes: z.coerce.number().int().min(1).max(120).optional(),
+  cartTimerMessage: z.string().max(120).optional(),
+  cartTimerBanner: z.string().max(80).optional(),
   standardShipping: z.coerce.number().int().min(0).optional(),
   expressShipping: z.coerce.number().int().min(0).optional(),
   codLimit: z.coerce.number().int().min(0).optional(),
@@ -275,10 +280,10 @@ const pricingBody = z.object({
 
 async function saveConfig(req: Parameters<typeof actorLabel>[0], body: z.infer<typeof catalogueBody> & z.infer<typeof pricingBody>, what: string) {
   for (const list of [body.sizes, body.materials, body.frames]) if (list && !unique(list)) throw badRequest("Option ids must be unique");
-  const { sizes: s, materials: m, frames: f, ...rest } = body;
+  const { sizes: s, materials: m, frames: f, freeShippingMilestones: ms, ...rest } = body;
   const config = await prisma.config.update({
     where: { id: 1 },
-    data: { ...rest, ...(s ? { sizes: json(s) } : {}), ...(m ? { materials: json(m) } : {}), ...(f ? { frames: json(f) } : {}) },
+    data: { ...rest, ...(ms ? { freeShippingMilestones: json(ms) } : {}), ...(s ? { sizes: json(s) } : {}), ...(m ? { materials: json(m) } : {}), ...(f ? { frames: json(f) } : {}) },
   });
   await audit(prisma, actorLabel(req), what);
   return config;
