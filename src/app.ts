@@ -8,6 +8,7 @@ import { errorHandler } from "./lib/http";
 import { identify } from "./lib/identity";
 import { adminRouter } from "./routes/admin";
 import { adminContentRouter } from "./routes/adminContent";
+import { awardsRouter } from "./routes/awards";
 import { creatorRouter } from "./routes/creator";
 import { fulfilRouter } from "./routes/fulfil";
 import { mediaRouter } from "./routes/media";
@@ -56,6 +57,7 @@ export function buildApp() {
   api.use("/creator/shipping", shippingRouter);
   api.use("/fulfil/shipping", shippingRouter);
   api.use("/creator", creatorRouter);
+  api.use("/admin/awards", awardsRouter);
   api.use("/admin", adminRouter, adminContentRouter, shopifyAdminRouter);
   api.use("/fulfil", fulfilRouter);
   api.use(mediaRouter);

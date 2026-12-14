@@ -89,6 +89,11 @@ creatorRouter.get("/kyc", async (req, res) => {
   res.json({ kyc: a?.kyc, pan: a?.pan, bank: a?.bank, bankName: a?.bankName, upiId: a?.upiId, ifsc: a?.ifsc, gst: a?.gst, verified: a?.verified });
 });
 
+creatorRouter.get("/awards", async (req, res) => {
+  const rows = await prisma.artistAward.findMany({ where: { artistId: req.creatorId, revokedAt: null, award: { active: true } }, include: { award: true }, orderBy: { awardedAt: "desc" } });
+  res.json(rows.map((row) => ({ id: row.id, name: row.award.name, icon: row.award.icon, description: row.award.description, awardedAt: row.awardedAt })));
+});
+
 // ───────── dashboard ─────────
 
 creatorRouter.get("/dashboard", async (req, res) => {

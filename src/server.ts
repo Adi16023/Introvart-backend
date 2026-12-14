@@ -1,6 +1,7 @@
 import { buildApp } from "./app";
 import { env } from "./lib/env";
 import { prisma } from "./lib/db";
+import { evaluateAwards } from "./services/awards";
 import { activateDueGiftCards } from "./services/giftcards";
 import { reconcilePendingPayments } from "./services/payments";
 import { reconcileShipping } from "./services/shipping";
@@ -21,6 +22,12 @@ const paymentTimer = setInterval(() => {
 }, 5 * 60 * 1000);
 paymentTimer.unref();
 
+// Automatic awards are re-checked every few hours.
+const awardTimer = setInterval(() => {
+  evaluateAwards().catch((error) => console.error("Award evaluation failed", error));
+}, 6 * 60 * 60 * 1000);
+awardTimer.unref();
+
 let shippingRunning = false;
 const shippingTimer = setInterval(() => {
   if (!velocityConfigured() || shippingRunning) return;
@@ -35,6 +42,7 @@ async function shutdown() {
   clearInterval(timer);
   clearInterval(paymentTimer);
   clearInterval(shippingTimer);
+  clearInterval(awardTimer);
   server.close();
   await prisma.$disconnect();
   process.exit(0);

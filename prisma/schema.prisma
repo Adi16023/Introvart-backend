@@ -84,6 +84,38 @@ model Artist {
   payouts     Payout[]
   coupons     Coupon[]
   promotions  Promotion[]
+  awards      ArtistAward[]
+}
+
+model Award {
+  id          String   @id
+  name        String
+  description String   @default("")
+  icon        String   @default("🏆")
+  mode        String   @default("manual") // manual | automatic
+  metric      String? // units_sold | revenue | approved_works | reviews | avg_rating
+  threshold   Float?
+  periodDays  Int? // null = all time; applies to units_sold and revenue
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  grants ArtistAward[]
+}
+
+model ArtistAward {
+  id        String    @id
+  awardId   String
+  award     Award     @relation(fields: [awardId], references: [id], onDelete: Cascade)
+  artistId  String
+  artist    Artist    @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  source    String    @default("manual") // manual | auto
+  note      String    @default("")
+  awardedBy String    @default("")
+  awardedAt DateTime  @default(now())
+  revokedAt DateTime?
+
+  @@unique([awardId, artistId])
+  @@index([artistId])
 }
 
 model Customer {
