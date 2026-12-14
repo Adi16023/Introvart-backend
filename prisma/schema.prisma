@@ -60,6 +60,8 @@ model Artist {
   gst               String?
   pan               String    @default("")
   bank              String    @default("")
+  bankName          String    @default("")
+  upiId             String?
   ifsc              String    @default("")
   commissionEnabled Boolean   @default(false)
   mediums           String[]
