@@ -19,6 +19,9 @@ const cardSchema = z.object({
   image, mobileImage: image, alt: z.string().max(300), href, buttonLabel: z.string().max(80), showText: z.boolean(),
   align: z.enum(["left", "center", "right"]).default("left"),
   valign: z.enum(["top", "middle", "bottom"]).default("middle"),
+  split: z.enum(["none", "image-right", "image-left"]).default("none"),
+  panelColor: hex.default("#000000"),
+  panelTextColor: hex.default("#ffffff"),
 });
 export const homepageSectionSchema = z.object({
   id, type: z.enum(["hero", "links", "products", "rooms", "artists", "colours", "occasions", "collections", "recent", "promotion", "deals", "cards", "text", "benefits", "spacer"]),
@@ -72,7 +75,7 @@ const defaultDealCards = [
   { id: "deal-duvet", title: "60% Off Duvet Cover Sets & Sheet Sets", subtitle: "Soft sets for a full bedding refresh.", eyebrow: "Bedding", image: "/deals/duvet-sets.jpg", href: "/shop" },
 ].map((deal) => ({
   id: deal.id, eyebrow: deal.eyebrow, title: deal.title, subtitle: deal.subtitle, image: deal.image, mobileImage: "",
-  alt: deal.title, href: deal.href, buttonLabel: "", showText: true, align: "left" as const, valign: "bottom" as const,
+  alt: deal.title, href: deal.href, buttonLabel: "", showText: true, align: "left" as const, valign: "bottom" as const, split: "none" as const, panelColor: "#000000", panelTextColor: "#ffffff",
 }));
 
 export function defaultHomepage(banners: Banner[]): HomepageConfig {
@@ -80,7 +83,7 @@ export function defaultHomepage(banners: Banner[]): HomepageConfig {
     version: 1, sections: [
       { ...section("hero", "hero", "Hero banners"), spacing: 20, cards: banners.slice(0, 3).map((banner, index) => ({
         ...banner, image: index === 0 ? "/seasonal-home-banner.jpeg" : (banner.href === "/art/custom-print" || banner.href === "/custom-print") ? "/custom-photograph-banner.jpeg" : banner.image,
-        mobileImage: "", alt: banner.title, buttonLabel: "", showText: index !== 0, align: "left" as const, valign: "middle" as const,
+        mobileImage: "", alt: banner.title, buttonLabel: "", showText: index !== 0, align: "left" as const, valign: "middle" as const, split: "none" as const, panelColor: "#000000", panelTextColor: "#ffffff",
       })) },
       { ...section("links", "links", "Quick links"), limit: 7, spacing: 20 }, { ...section("products", "trending", "Trending now"), spacing: 32 },
       { ...section("rooms", "rooms", "Shop by room"), limit: 6 },
