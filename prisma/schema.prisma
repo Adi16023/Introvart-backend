@@ -49,6 +49,7 @@ model Artist {
   websiteUrl        String    @default("")
   behanceUrl        String    @default("")
   portfolioLinks    String[]  @default([])
+  customLinks       Json      @default("[]")
   city              String    @default("")
   bio               String    @default("")
   cover             String    @default("")

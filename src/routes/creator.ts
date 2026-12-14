@@ -46,6 +46,10 @@ creatorRouter.patch("/profile", async (req, res) => {
       websiteUrl: portfolioUrl.optional(),
       behanceUrl: behanceUrl.optional(),
       portfolioLinks: z.array(portfolioUrl.refine(value => !!value, "A link cannot be empty")).max(5).optional(),
+      customLinks: z.array(z.object({
+        title: z.string().trim().min(1, "Give each link a title").max(60),
+        url: portfolioUrl.refine(value => !!value, "A link cannot be empty"),
+      })).max(10).optional(),
       cover: z.string().optional(),
       portrait: z.string().optional(),
       styles: z.array(z.string().max(40)).max(10).optional(),
