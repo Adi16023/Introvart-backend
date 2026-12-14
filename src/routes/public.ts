@@ -7,6 +7,7 @@ import { loadMenu } from "../services/menu";
 import { loadAnnouncement } from "../services/announcement";
 import { applyDealToPopup, applyDealsToAnnouncement } from "../services/deals";
 import { loadFooter, newsletterSchema, subscribeNewsletter } from "../services/footer";
+import { loadCollectionsBanner } from "../services/collectionsBanner";
 import { loadPromoPopup } from "../services/promoPopup";
 import { loadSearchSettings } from "../services/searchSettings";
 import { cashfreeConfigured } from "../services/cashfree";
@@ -253,6 +254,10 @@ publicRouter.get("/menu", async (_req, res) => {
 
 publicRouter.get("/announcement", async (_req, res) => {
   res.json(await applyDealsToAnnouncement(await loadAnnouncement()));
+});
+
+publicRouter.get("/collections-banner", async (_req, res) => {
+  res.json(await loadCollectionsBanner());
 });
 
 publicRouter.get("/footer", async (_req, res) => {

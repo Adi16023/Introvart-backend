@@ -14,7 +14,7 @@ const href = z.string().trim().max(1000).refine(
 const hex = z.string().regex(/^#[0-9a-f]{6}$/i, "Use a six-digit hex colour");
 const image = z.string().trim().max(2000);
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/, "Use an alphanumeric identifier");
-const cardSchema = z.object({
+export const cardSchema = z.object({
   id, eyebrow: z.string().max(160), title: z.string().max(200), subtitle: z.string().max(2000),
   image, mobileImage: image, alt: z.string().max(300), href, buttonLabel: z.string().max(80), showText: z.boolean(),
   align: z.enum(["left", "center", "right"]).default("left"),
