@@ -23,6 +23,7 @@ type ShopifyLineItem = {
   vendor?: string | null;
   fulfillment_status?: string | null;
   properties?: { name: string; value: string }[];
+  discount_allocations?: { amount?: string }[];
 };
 
 export type ShopifyOrderWebhook = {
@@ -258,6 +259,7 @@ async function ingestOnce(payload: ShopifyOrderWebhook) {
       const unitPrice = Number(item.price || 0);
       const found = existing?.items.find((row) => row.shopifyLineItemId === shopifyLineItemId);
       const { personalization, gift } = readProperties(item.properties);
+      const lineDiscount = Math.round((item.discount_allocations ?? []).reduce((sum, row) => sum + Number(row.amount || 0), 0) * 100) / 100;
       const orderStatus = paymentStatus(payload);
       const refundedQty = refundedUnits(payload, shopifyLineItemId);
       const incoming = orderStatus === "cancelled" ? "cancelled"
@@ -271,6 +273,7 @@ async function ingestOnce(payload: ShopifyOrderWebhook) {
           data: {
             quantity: item.quantity,
             unitPrice,
+            discount: lineDiscount,
             status,
             creatorId: meta.creatorId,
             title: meta.title,
@@ -295,6 +298,7 @@ async function ingestOnce(payload: ShopifyOrderWebhook) {
             frameLabel: meta.frameLabel || "—",
             quantity: item.quantity,
             unitPrice,
+            discount: lineDiscount,
             status,
             gift: gift.gift,
             giftMessage: gift.message,

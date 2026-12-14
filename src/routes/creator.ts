@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { salesMetrics } from "../services/sales-metrics";
 import { hideCustomerContacts } from "../lib/mask";
 import { z } from "zod";
 import { json, prisma } from "../lib/db";
@@ -396,6 +397,11 @@ creatorRouter.get("/inventory", async (req, res) => {
 });
 
 // ───────── analytics, earnings, payouts ─────────
+
+creatorRouter.get("/sales", async (req, res) => {
+  const { days } = parse(z.object({ days: z.coerce.number().int().min(1).max(365).default(30) }), req.query);
+  res.json(await salesMetrics({ artistId: req.creatorId!, days }));
+});
 
 creatorRouter.get("/analytics", async (req, res) => {
   const works = await prisma.product.findMany({ where: { artistId: req.creatorId } });

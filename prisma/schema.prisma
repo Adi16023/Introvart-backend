@@ -620,6 +620,8 @@ model OrderItem {
   awb             String?
   deliveredAt     DateTime?
   shopifyLineItemId String?
+  /// Discount applied to this line in total (not per unit), from Shopify.
+  discount        Float     @default(0)
 
   @@index([orderId])
   @@index([creatorId])

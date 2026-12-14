@@ -12,6 +12,7 @@ import { awardsRouter } from "./routes/awards";
 import { contestsRouter } from "./routes/contests";
 import { creatorContestsRouter, creatorNotificationsRouter } from "./routes/creatorContests";
 import { dealsRouter } from "./routes/deals";
+import { adminSalesRouter } from "./routes/adminSales";
 import { creatorDiscountsRouter } from "./routes/creatorDiscounts";
 import { creatorRouter } from "./routes/creator";
 import { fulfilRouter } from "./routes/fulfil";
@@ -63,6 +64,7 @@ export function buildApp() {
   api.use("/creator", creatorRouter);
   api.use("/admin/awards", awardsRouter);
   api.use("/admin/deals", dealsRouter);
+  api.use("/admin/sales", adminSalesRouter);
   api.use("/admin/contests", contestsRouter);
   api.use("/creator/contests", creatorContestsRouter);
   api.use("/creator/discounts", creatorDiscountsRouter);
