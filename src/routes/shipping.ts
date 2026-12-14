@@ -1,4 +1,5 @@
 import { Router, type Request } from "express";
+import { hideCustomerContacts } from "../lib/mask";
 import { z } from "zod";
 import { prisma } from "../lib/db";
 import { badRequest, forbidden, param, parse } from "../lib/http";
@@ -21,6 +22,15 @@ export const shippingRouter = Router();
 shippingRouter.use(staffGate, (req, res, next) => {
   if (!req.adminRole) return void needCreator(req, res, next);
   if (!canAccess(req.adminRole, "shipping") && !canAccess(req.adminRole, "returns")) return next(forbidden("Shipping access required"));
+  next();
+});
+
+// Artists never get a customer's phone or email back from any shipping call. Their own warehouse details are left alone.
+const OWN_DETAILS = /^\/(config|warehouses)(\/|$)/;
+shippingRouter.use((req, res, next) => {
+  if (req.adminRole || OWN_DETAILS.test(req.path)) return next();
+  const send = res.json.bind(res);
+  res.json = (body?: unknown) => send(hideCustomerContacts(body));
   next();
 });
 

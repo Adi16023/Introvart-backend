@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { hideCustomerContacts } from "../lib/mask";
 import { z } from "zod";
 import { json, prisma } from "../lib/db";
 import { badRequest, conflict, forbidden, notFound, param, parse, slugify, uid } from "../lib/http";
@@ -347,7 +348,7 @@ creatorRouter.get("/orders", async (req, res) => {
       ...item,
       order: { id: order.id, placedAt: order.placedAt, paymentStatus: order.paymentStatus },
       // Only works the creator ships themselves need a delivery address.
-      shipTo: ["original", "seller_fulfilled"].includes(item.fulfilment) && item.status !== "pending_payment" ? { name: order.customerName, address: order.address } : null,
+      shipTo: ["original", "seller_fulfilled"].includes(item.fulfilment) && item.status !== "pending_payment" ? { name: order.customerName, address: hideCustomerContacts(order.address) } : null,
       printedByPlatform: !["original", "seller_fulfilled"].includes(item.fulfilment),
     })),
   );
@@ -505,7 +506,7 @@ creatorRouter.post("/support", async (req, res) => {
 // ───────── commissions ─────────
 
 creatorRouter.get("/commissions", async (req, res) => {
-  res.json(await prisma.commission.findMany({ where: { artistId: req.creatorId }, orderBy: { createdAt: "desc" } }));
+  res.json(hideCustomerContacts(await prisma.commission.findMany({ where: { artistId: req.creatorId }, orderBy: { createdAt: "desc" } })));
 });
 
 creatorRouter.post("/commissions/:id/quote", async (req, res) => {
