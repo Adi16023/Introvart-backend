@@ -9,8 +9,10 @@ const href = z.string().trim().max(500)
   .refine((value) => value === "" || /^\/(?!\/)/.test(value) || /^https:\/\//i.test(value), "Use a path such as /shop or an https:// link");
 
 const LUCIDE_ICON = /^lucide:[A-Za-z0-9]{1,60}$/;
+/** Short custom text or an emoji, e.g. "NEW" or "🔥". */
+const TEXT_ICON = /^text:[^\u0000-\u001f<>]{1,16}$/u;
 const isAnnouncementIcon = (value: unknown): value is string =>
-  typeof value === "string" && ((ANNOUNCEMENT_ICON_IDS as readonly string[]).includes(value) || LUCIDE_ICON.test(value));
+  typeof value === "string" && ((ANNOUNCEMENT_ICON_IDS as readonly string[]).includes(value) || LUCIDE_ICON.test(value) || TEXT_ICON.test(value));
 
 export const ANNOUNCEMENT_ICON_IDS = [
   "bullet",
