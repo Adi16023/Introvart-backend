@@ -73,6 +73,7 @@ creatorRouter.put("/kyc", async (req, res) => {
       pan: z.string().transform((v) => v.trim().toUpperCase()).pipe(z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, "PAN looks wrong")),
       bank: z.string().min(3).max(60),
       bankName: z.string().trim().min(2, "Enter your bank name").max(80),
+      accountHolder: z.string().trim().min(2, "Enter the name on the bank account").max(80),
       upiId: z.string().trim().max(80).regex(/^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/, "UPI ID looks wrong").optional().or(z.literal("").transform(() => undefined)),
       ifsc: z.string().transform((v) => v.trim().toUpperCase()).pipe(z.string().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, "IFSC looks wrong")),
       gst: z.string().transform((v) => v.trim().toUpperCase()).pipe(z.string().regex(/^[0-9]{2}[A-Z0-9]{13}$/, "GSTIN looks wrong")).optional().or(z.literal("").transform(() => undefined)),
@@ -81,12 +82,12 @@ creatorRouter.put("/kyc", async (req, res) => {
   );
   const artist = await prisma.artist.update({ where: { id: req.creatorId }, data: { ...body, gst: body.gst ?? null, upiId: body.upiId ?? null, kyc: "pending" } });
   await audit(prisma, artist.name, "KYC submitted");
-  res.json({ kyc: artist.kyc, pan: artist.pan, bank: artist.bank, bankName: artist.bankName, upiId: artist.upiId, ifsc: artist.ifsc, gst: artist.gst });
+  res.json({ kyc: artist.kyc, pan: artist.pan, bank: artist.bank, bankName: artist.bankName, accountHolder: artist.accountHolder, upiId: artist.upiId, ifsc: artist.ifsc, gst: artist.gst });
 });
 
 creatorRouter.get("/kyc", async (req, res) => {
   const a = await prisma.artist.findUnique({ where: { id: req.creatorId } });
-  res.json({ kyc: a?.kyc, pan: a?.pan, bank: a?.bank, bankName: a?.bankName, upiId: a?.upiId, ifsc: a?.ifsc, gst: a?.gst, verified: a?.verified });
+  res.json({ kyc: a?.kyc, pan: a?.pan, bank: a?.bank, bankName: a?.bankName, accountHolder: a?.accountHolder, upiId: a?.upiId, ifsc: a?.ifsc, gst: a?.gst, verified: a?.verified });
 });
 
 creatorRouter.get("/awards", async (req, res) => {

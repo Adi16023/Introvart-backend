@@ -108,7 +108,7 @@ adminRouter.post("/fraud/:customerId", needAdmin("fraud"), async (req, res) => {
 adminRouter.get("/creators", needAdmin("creators"), async (req, res) => {
   const showBank = req.adminRole === "super" || req.adminRole === "finance";
   const artists = await prisma.artist.findMany({ orderBy: { name: "asc" } });
-  res.json(artists.map((a) => (showBank ? a : { ...a, pan: "Hidden for this role", bank: "Hidden for this role", bankName: "Hidden for this role", upiId: null, ifsc: "Hidden for this role" })));
+  res.json(artists.map((a) => (showBank ? a : { ...a, pan: "Hidden for this role", bank: "Hidden for this role", bankName: "Hidden for this role", accountHolder: "Hidden for this role", upiId: null, ifsc: "Hidden for this role" })));
 });
 
 adminRouter.get("/creators/:id/catalog", needAdmin("creators"), async (req, res) => {

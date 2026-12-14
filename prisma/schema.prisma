@@ -62,6 +62,7 @@ model Artist {
   pan               String    @default("")
   bank              String    @default("")
   bankName          String    @default("")
+  accountHolder     String    @default("")
   upiId             String?
   ifsc              String    @default("")
   commissionEnabled Boolean   @default(false)
