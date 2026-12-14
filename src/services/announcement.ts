@@ -37,6 +37,8 @@ export const announcementSchema = z.object({
   scrolling: z.boolean().default(true),
   speed: z.enum(["slow", "normal", "fast"]),
   pauseOnHover: z.boolean(),
+  /** Minimum bar height in pixels. */
+  barHeight: z.number().int().min(28).max(96).default(40),
   background: hex,
   textColor: hex,
   messages: z.array(z.object({
@@ -73,6 +75,7 @@ function normalizeAnnouncement(value: unknown): Announcement | null {
     enabled: typeof raw.enabled === "boolean" ? raw.enabled : true,
     speed: raw.speed === "slow" || raw.speed === "fast" || raw.speed === "normal" ? raw.speed : "normal",
     pauseOnHover: typeof raw.pauseOnHover === "boolean" ? raw.pauseOnHover : true,
+    barHeight: typeof raw.barHeight === "number" ? Math.min(96, Math.max(28, Math.round(raw.barHeight))) : 40,
     background: typeof raw.background === "string" ? raw.background : "#d14327",
     textColor: typeof raw.textColor === "string" ? raw.textColor : "#ffffff",
     messages: messages.filter((message) => message.text.trim()),
@@ -92,6 +95,7 @@ async function defaultAnnouncement(): Promise<Announcement> {
     speed: "normal",
     scrolling: true,
     pauseOnHover: true,
+    barHeight: 40,
     background: "#d14327",
     textColor: "#ffffff",
     messages: text ? [{ id: "free-shipping", text, href: "", icon: "bullet" }] : [],
