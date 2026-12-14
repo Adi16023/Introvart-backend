@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { notifyArtist } from "../services/notifications";
 import { z } from "zod";
 import { json, prisma } from "../lib/db";
 import { badRequest, conflict, forbidden, notFound, param, parse, uid } from "../lib/http";
@@ -213,6 +214,13 @@ adminRouter.post("/products/:id/decision", needAdmin("moderation"), async (req, 
   const status = { approve: "approved", changes: "changes_required", reject: "rejected", suspend: "suspended" }[body.decision];
   const product = await prisma.product.update({ where: { id: param(req, "id") }, data: { status, moderatorNote: body.decision === "approve" ? null : body.note } });
   await audit(prisma, actorLabel(req), `${status.replaceAll("_", " ")}: ${product.title}`);
+  if (product.artistId) {
+    await notifyArtist(product.artistId, {
+      kind: "product", href: `/artist/studio/products/${encodeURIComponent(product.id)}`,
+      title: body.decision === "approve" ? `“${product.title}” was approved` : `“${product.title}” ${{ changes: "needs changes", reject: "was rejected", suspend: "was suspended" }[body.decision]}`,
+      body: body.decision === "approve" ? "It is now live in the shop." : body.note ?? "",
+    });
+  }
 
   let shopify: unknown = null;
   if (body.decision === "approve" && shopifyConfigured()) {
@@ -430,6 +438,7 @@ adminRouter.post("/payouts/:id/release", needAdmin("payouts"), async (req, res) 
   if (payout.artist.kyc !== "verified") throw forbidden("KYC is not verified");
   const updated = await prisma.payout.update({ where: { id: payout.id }, data: { status: "released", releasedAt: new Date() } });
   await audit(prisma, actorLabel(req), `Released payout ${payout.id} (₹${payout.amount}) for ${payout.artist.name}`);
+  await notifyArtist(payout.artistId, { kind: "payout", title: `Payout of ₹${payout.amount.toLocaleString("en-IN")} released`, body: "It is on its way to your bank account.", href: "/artist/studio/payments" });
   res.json(updated);
 });
 

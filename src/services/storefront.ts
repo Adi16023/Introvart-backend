@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/db";
 import { canonicalMediaUrl } from "../lib/storage";
 import { loadAnnouncement } from "./announcement";
+import { applyDealToPopup, applyDealsToAnnouncement, homepageDeals } from "./deals";
 import { loadFooter } from "./footer";
 import { loadMenu } from "./menu";
 import { fromPrice, loadConfig, type PricingConfig } from "./pricing";
@@ -50,7 +51,7 @@ function card(config: PricingConfig, product: Prisma.ProductGetPayload<{ select:
 }
 
 async function buildStorefrontHome() {
-  const [settings, banners, collections, occasions, artists, trending, newest, menu, announcement, footer, searchSettings, promoPopup, payments] = await Promise.all([
+  const [settings, banners, collections, occasions, artists, trending, newest, menu, announcement, footer, searchSettings, promoPopup, deals, payments] = await Promise.all([
     loadConfig(),
     prisma.banner.findMany({ where: { active: true }, orderBy: { sort: "asc" }, take: 3 }),
     prisma.collection.findMany({
@@ -69,10 +70,11 @@ async function buildStorefrontHome() {
     prisma.product.findMany({ where: visibleProducts, orderBy: [{ reviewCount: "desc" }, { id: "asc" }], take: 8, select: cardSelect }),
     prisma.product.findMany({ where: visibleProducts, orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 8, select: cardSelect }),
     loadMenu(),
-    loadAnnouncement(),
+    loadAnnouncement().then(applyDealsToAnnouncement),
     loadFooter(),
     loadSearchSettings(),
-    loadPromoPopup(),
+    loadPromoPopup().then(applyDealToPopup),
+    homepageDeals(),
     loadPaymentSettings(),
   ]);
   const { published: homepage } = await loadHomepage(banners);
@@ -165,7 +167,7 @@ async function buildStorefrontHome() {
       const row = roomRows.find((room) => room.name === name) ?? { name, count: 0, image: "" };
       return { ...row, image: row.image ? canonicalMediaUrl(row.image) : "" };
     }),
-    menu, announcement, footer, searchSettings, promoPopup, homepage, ...content,
+    menu, announcement, footer, searchSettings, promoPopup, deals, homepage, ...content,
   };
 }
 

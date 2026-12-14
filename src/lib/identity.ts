@@ -11,7 +11,7 @@ const ACCESS: Record<AdminRole, string[] | "*"> = {
   support: ["", "customers", "orders", "support", "returns"],
   operations: ["", "orders", "print-jobs", "shipping", "returns"],
   finance: ["", "payments", "payouts", "finance", "gift-cards"],
-  marketing: ["", "cms", "promotions", "analytics"],
+  marketing: ["", "cms", "promotions", "contests", "analytics"],
 };
 
 export const ADMIN_ROLES = Object.keys(ACCESS) as AdminRole[];

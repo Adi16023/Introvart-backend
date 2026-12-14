@@ -86,6 +86,8 @@ model Artist {
   coupons     Coupon[]
   promotions  Promotion[]
   awards      ArtistAward[]
+  notifications  ArtistNotification[]
+  contestEntries ContestEntry[]
 }
 
 model Award {
@@ -116,6 +118,105 @@ model ArtistAward {
   revokedAt DateTime?
 
   @@unique([awardId, artistId])
+  @@index([artistId])
+}
+
+model ArtistNotification {
+  id        String    @id
+  artistId  String
+  artist    Artist    @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  kind      String
+  title     String
+  body      String    @default("")
+  href      String    @default("")
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([artistId, createdAt])
+}
+
+/// Marketing deals, sales and events. They do not change prices; they are shown in the announcement bar, popup and homepage.
+model Deal {
+  id                 String   @id
+  title              String
+  subtitle           String   @default("")
+  badge              String   @default("")
+  image              String   @default("")
+  href               String   @default("")
+  kind               String   @default("deal") // deal | sale | event
+  startsAt           DateTime
+  endsAt             DateTime
+  active             Boolean  @default(true)
+  showOnHomepage     Boolean  @default(false)
+  showInAnnouncement Boolean  @default(false)
+  showAsPopup        Boolean  @default(false)
+  announcementText   String   @default("")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([startsAt, endsAt])
+}
+
+model Contest {
+  id               String    @id
+  slug             String    @unique
+  title            String
+  summary          String    @default("")
+  description      String    @default("")
+  bannerImage      String    @default("")
+  status           String    @default("draft") // draft | published | completed | cancelled
+  opensAt          DateTime
+  closesAt         DateTime
+  resultsAt        DateTime?
+  entryFee         Int       @default(0)
+  paymentNote      String    @default("")
+  maxEntries       Int       @default(1)
+  requireKyc       Boolean   @default(true)
+  minApprovedWorks Int       @default(0)
+  termsText        String    @default("")
+  termsVersion     Int       @default(1)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  prizes  ContestPrize[]
+  entries ContestEntry[]
+}
+
+model ContestPrize {
+  id          String  @id
+  contestId   String
+  contest     Contest @relation(fields: [contestId], references: [id], onDelete: Cascade)
+  rank        Int
+  title       String
+  kind        String  @default("cash") // cash | credit | boost | badge | other
+  value       Int     @default(0)
+  description String  @default("")
+  awardId     String?
+
+  @@unique([contestId, rank])
+}
+
+model ContestEntry {
+  id              String   @id
+  contestId       String
+  contest         Contest  @relation(fields: [contestId], references: [id], onDelete: Cascade)
+  artistId        String
+  artist          Artist   @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  title           String
+  description     String   @default("")
+  image           String
+  productId       String?
+  status          String   @default("submitted") // awaiting_payment | submitted | rejected | disqualified | winner
+  feePaid         Boolean  @default(false)
+  termsVersion    Int
+  termsAcceptedAt DateTime @default(now())
+  score           Float?
+  judgeNote       String   @default("")
+  rank            Int?
+  prizeStatus     String   @default("none") // none | pending | paid
+  createdAt       DateTime @default(now())
+
+  @@index([contestId])
   @@index([artistId])
 }
 

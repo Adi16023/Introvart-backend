@@ -5,6 +5,7 @@ import { notFound, param, parse, uid } from "../lib/http";
 import { canonicalMediaUrl } from "../lib/storage";
 import { loadMenu } from "../services/menu";
 import { loadAnnouncement } from "../services/announcement";
+import { applyDealToPopup, applyDealsToAnnouncement } from "../services/deals";
 import { loadFooter, newsletterSchema, subscribeNewsletter } from "../services/footer";
 import { loadPromoPopup } from "../services/promoPopup";
 import { loadSearchSettings } from "../services/searchSettings";
@@ -251,7 +252,7 @@ publicRouter.get("/menu", async (_req, res) => {
 });
 
 publicRouter.get("/announcement", async (_req, res) => {
-  res.json(await loadAnnouncement());
+  res.json(await applyDealsToAnnouncement(await loadAnnouncement()));
 });
 
 publicRouter.get("/footer", async (_req, res) => {
@@ -264,7 +265,7 @@ publicRouter.post("/newsletter", async (req, res) => {
 });
 
 publicRouter.get("/promo-popup", async (_req, res) => {
-  res.json(await loadPromoPopup());
+  res.json(await applyDealToPopup(await loadPromoPopup()));
 });
 
 publicRouter.get("/search/settings", async (_req, res) => {
