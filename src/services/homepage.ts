@@ -49,6 +49,8 @@ export const homepageSectionSchema = z.object({
   slideshow: z.boolean().default(false),
   slideSeconds: z.number().int().min(2).max(15).default(5),
   fullWidth: z.boolean().optional(),
+  bannerHeight: z.number().int().min(0).max(1000).optional(),
+  bannerHeightMobile: z.number().int().min(0).max(1000).optional(),
   promoCards: z.array(cardSchema).max(6).optional(),
 }).refine((section) => section.type !== "products" || section.source !== "collection" || Boolean(section.collectionSlug), "Choose a collection");
 export const homepageSchema = z.object({
