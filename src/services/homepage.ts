@@ -36,6 +36,9 @@ export const homepageSectionSchema = z.object({
     (value) => (typeof value === "string" && (LAYOUTS as readonly string[]).includes(value) ? value : "all-small"),
     z.enum(LAYOUTS),
   ).default("all-small"),
+  /** Hero / image cards shown as an auto-playing slideshow. */
+  slideshow: z.boolean().default(false),
+  slideSeconds: z.number().int().min(2).max(15).default(5),
 }).refine((section) => section.type !== "products" || section.source !== "collection" || Boolean(section.collectionSlug), "Choose a collection");
 export const homepageSchema = z.object({
   version: z.literal(1),
@@ -58,6 +61,7 @@ function section(type: HomepageConfig["sections"][number]["type"], id: string, t
     buttonLabel: deals ? "View all" : "See all", background: "#ffffff", textColor: "#252525", align: "left" as const,
     columns: deals ? 4 : 3, limit: type === "artists" ? 6 : deals ? 4 : 8, source: "trending" as const,
     selection: [], collectionSlug: "", cards: [], spacing: 40, layout: deals ? "one-big" as const : "all-small" as const,
+    slideshow: false, slideSeconds: 5,
   };
 }
 
