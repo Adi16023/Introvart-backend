@@ -37,6 +37,9 @@ export type ShopifyOrderWebhook = {
   total_shipping_price_set?: { shop_money?: { amount?: string } };
   total_tax?: string;
   total_price?: string;
+  cancelled_at?: string | null;
+  total_refunded?: string;
+  refunds?: { refund_line_items?: { line_item_id?: number | string; quantity?: number }[] }[];
   note_attributes?: { name: string; value: string }[];
   shipping_address?: ShopifyAddress | null;
   billing_address?: ShopifyAddress | null;
@@ -46,6 +49,8 @@ export type ShopifyOrderWebhook = {
 
 function paymentStatus(order: ShopifyOrderWebhook) {
   const status = (order.financial_status ?? "").toLowerCase();
+  if (order.cancelled_at) return "cancelled";
+  if (status === "partially_refunded") return "paid";
   if (status === "paid") return "paid";
   if (status === "pending" && /cash|cod/i.test(order.gateway ?? "")) return "cod";
   if (status === "refunded") return "refunded";
@@ -125,8 +130,41 @@ async function resolveLine(item: ShopifyLineItem) {
   };
 }
 
+function readProperties(properties: { name: string; value: string }[] | undefined) {
+  const personalization: Record<string, string> = {};
+  const gift = { gift: false, message: "" };
+  for (const property of properties ?? []) {
+    if (!property?.name || property.name.startsWith("_")) continue;
+    if (property.name === "Gift") { gift.gift = /^(yes|true)$/i.test(property.value); continue; }
+    if (property.name === "Gift message") { gift.message = property.value; continue; }
+    personalization[property.name.replace(/^Personalisation:\s*/, "")] = property.value;
+  }
+  return { personalization: Object.keys(personalization).length ? personalization : null, gift };
+}
+
+const noteAttribute = (order: ShopifyOrderWebhook, name: string) =>
+  order.note_attributes?.find((attribute) => attribute.name === name)?.value || "";
+
+/** How many units of a line were refunded in total. */
+function refundedUnits(order: ShopifyOrderWebhook, lineId: string) {
+  let units = 0;
+  for (const refund of order.refunds ?? []) {
+    for (const row of refund.refund_line_items ?? []) if (String(row.line_item_id) === lineId) units += Number(row.quantity || 0);
+  }
+  return units;
+}
+
+// A line only moves forward. A repeated or late webhook must not undo work the artist or warehouse has already done.
+const PROGRESS = ["pending_payment", "confirmed", "accepted", "in_production", "qc", "packed", "shipped", "delivered"];
+function nextStatus(current: string | undefined, incoming: string) {
+  if (!current) return incoming;
+  if (["cancelled", "refunded"].includes(incoming)) return incoming;
+  if (["cancelled", "refunded", "return_requested"].includes(current)) return current;
+  return PROGRESS.indexOf(incoming) > PROGRESS.indexOf(current) ? incoming : current;
+}
+
 /** Upsert a Shopify order into Neon for Velocity + artist earnings. Shopify remains order SoR. */
-export async function ingestShopifyOrder(payload: ShopifyOrderWebhook) {
+async function ingestOnce(payload: ShopifyOrderWebhook) {
   const shopifyOrderId = String(payload.id);
   const existing = await prisma.order.findUnique({ where: { shopifyOrderId }, include: { items: true } });
   const address = addressFrom(payload);
@@ -164,14 +202,19 @@ export async function ingestShopifyOrder(payload: ShopifyOrderWebhook) {
   const payable = Number(payload.total_price || 0);
   const subtotal = Math.max(0, payable - shipping + discount);
 
+  const ownerId = noteAttribute(payload, "introvart_owner") || existing?.ownerId || customerId;
+  const linkedCustomer = noteAttribute(payload, "introvart_customer");
+  const refunded = Math.round(Number(payload.total_refunded || 0) * 100) / 100;
+
   const orderId = existing?.id ?? uid("ORD");
   await prisma.$transaction(async (tx) => {
     if (!existing) {
       await tx.order.create({
         data: {
           id: orderId,
-          ownerId: customerId,
-          customerId,
+          ownerId,
+          customerId: linkedCustomer || customerId,
+          refunded,
           customerName,
           email,
           placedAt: displayDate(payload.created_at ? new Date(payload.created_at) : new Date()),
@@ -196,6 +239,7 @@ export async function ingestShopifyOrder(payload: ShopifyOrderWebhook) {
         where: { id: existing.id },
         data: {
           paymentStatus: paymentStatus(payload),
+          refunded,
           customerName,
           email,
           address: json(address),
@@ -213,7 +257,14 @@ export async function ingestShopifyOrder(payload: ShopifyOrderWebhook) {
       const shopifyLineItemId = String(item.id);
       const unitPrice = Number(item.price || 0);
       const found = existing?.items.find((row) => row.shopifyLineItemId === shopifyLineItemId);
-      const status = item.fulfillment_status === "fulfilled" ? "shipped" : paymentStatus(payload) === "paid" || paymentStatus(payload) === "cod" ? "confirmed" : "pending_payment";
+      const { personalization, gift } = readProperties(item.properties);
+      const orderStatus = paymentStatus(payload);
+      const refundedQty = refundedUnits(payload, shopifyLineItemId);
+      const incoming = orderStatus === "cancelled" ? "cancelled"
+        : orderStatus === "refunded" || (refundedQty > 0 && refundedQty >= item.quantity) ? "refunded"
+        : item.fulfillment_status === "fulfilled" ? "shipped"
+        : orderStatus === "paid" || orderStatus === "cod" ? "confirmed" : "pending_payment";
+      const status = nextStatus(found?.status, incoming);
       if (found) {
         await tx.orderItem.update({
           where: { id: found.id },
@@ -245,8 +296,9 @@ export async function ingestShopifyOrder(payload: ShopifyOrderWebhook) {
             quantity: item.quantity,
             unitPrice,
             status,
-            gift: false,
-            giftMessage: "",
+            gift: gift.gift,
+            giftMessage: gift.message,
+            personalization: personalization ? json(personalization) : undefined,
             creatorId: meta.creatorId,
             shopifyLineItemId,
           },
@@ -255,6 +307,21 @@ export async function ingestShopifyOrder(payload: ShopifyOrderWebhook) {
     }
   });
 
+  // The shopper has paid, so the cart they checked out from is done with.
+  const status = paymentStatus(payload);
+  const cartOwner = noteAttribute(payload, "introvart_owner");
+  if (cartOwner && (status === "paid" || status === "cod")) await prisma.cartItem.deleteMany({ where: { ownerId: cartOwner } });
+
   return prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true } });
+}
+
+/** Shopify may deliver the same order twice at once. The second delivery retries as an update. */
+export async function ingestShopifyOrder(payload: ShopifyOrderWebhook) {
+  try {
+    return await ingestOnce(payload);
+  } catch (error) {
+    if ((error as { code?: string })?.code === "P2002") return ingestOnce(payload);
+    throw error;
+  }
 }
 

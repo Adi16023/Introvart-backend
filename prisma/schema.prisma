@@ -220,6 +220,24 @@ model ContestEntry {
   @@index([artistId])
 }
 
+/// A discount an artist put on one of their works. Shopify holds the sale price; this row remembers the originals so it can be undone.
+model ProductSale {
+  id        String    @id
+  artistId  String
+  productId String
+  percent   Int
+  startsAt  DateTime  @default(now())
+  endsAt    DateTime?
+  status    String    @default("active") // active | ended
+  /// [{ id: shopify variant gid, price: number, compareAt: number | null }]
+  variants  Json
+  endedAt   DateTime?
+
+  @@index([artistId, status])
+  @@index([productId, status])
+  @@index([status, endsAt])
+}
+
 model Customer {
   id        String   @id
   name      String

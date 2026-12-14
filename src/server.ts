@@ -1,4 +1,5 @@
 import { buildApp } from "./app";
+import { expireSales } from "./services/product-sales";
 import { env } from "./lib/env";
 import { prisma } from "./lib/db";
 import { evaluateAwards } from "./services/awards";
@@ -27,6 +28,12 @@ const awardTimer = setInterval(() => {
   evaluateAwards().catch((error) => console.error("Award evaluation failed", error));
 }, 6 * 60 * 60 * 1000);
 awardTimer.unref();
+
+// Discounts end on their own at the time the artist chose.
+const saleTimer = setInterval(() => {
+  expireSales().catch((error) => console.error("Ending discounts failed", error));
+}, 60 * 1000);
+saleTimer.unref();
 
 let shippingRunning = false;
 const shippingTimer = setInterval(() => {

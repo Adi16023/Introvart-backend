@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { createShopifyCheckout } from "../services/shopify/checkout";
 import { z } from "zod";
 import { json, prisma } from "../lib/db";
 import { badRequest, conflict, notFound, param, parse, uid } from "../lib/http";
@@ -377,6 +378,23 @@ shopRouter.post("/checkout/totals", async (req, res) => {
   const config = await loadConfig();
   const { totals, lines } = await computeTotals(prisma, config, { ownerId: req.ownerId!, customerId: req.customerId, ...body });
   res.json({ ...totals, problems: lines.filter((l) => l.problem).map((l) => l.problem), items: lines.length });
+});
+
+// Checkout happens on Shopify: we hand over the cart, Shopify takes payment, and the paid order comes back by webhook.
+shopRouter.post("/checkout/shopify", async (req, res) => {
+  const body = parse(z.object({ coupon: z.string().max(40).optional(), email: z.string().email().optional(), phone: z.string().max(20).optional() }), req.body ?? {});
+  const customer = req.customerId ? await prisma.customer.findUnique({ where: { id: req.customerId } }) : null;
+  const config = await loadConfig();
+  const { lines } = await loadPricedCart(prisma, req.ownerId!, config);
+  const phone = body.phone ? normalizePhone(body.phone) : customer?.phone ? normalizePhone(customer.phone) : "";
+  res.json(await createShopifyCheckout({
+    lines,
+    ownerId: req.ownerId!,
+    customerId: customer?.id,
+    email: (body.email ?? customer?.email ?? "").trim().toLowerCase() || undefined,
+    phone: /^[6-9]\d{9}$/.test(phone) ? `+91${phone}` : undefined,
+    coupon: body.coupon?.trim() || undefined,
+  }));
 });
 
 const orderBody = totalsBody.extend({
