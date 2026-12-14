@@ -111,6 +111,67 @@ adminRouter.get("/creators", needAdmin("creators"), async (req, res) => {
   res.json(artists.map((a) => (showBank ? a : { ...a, pan: "Hidden for this role", bank: "Hidden for this role", bankName: "Hidden for this role", upiId: null, ifsc: "Hidden for this role" })));
 });
 
+adminRouter.get("/creators/:id/catalog", needAdmin("creators"), async (req, res) => {
+  const artistId = param(req, "id");
+  const [works, items] = await Promise.all([
+    prisma.product.findMany({
+      where: { artistId },
+      select: { id: true, slug: true, title: true, image: true, category: true, fulfilment: true, basePrice: true, stock: true, status: true, rating: true, reviewCount: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.orderItem.findMany({
+      where: { creatorId: artistId, status: { notIn: ["cancelled", "pending_payment", "refunded"] } },
+      select: { productId: true, quantity: true, unitPrice: true },
+    }),
+  ]);
+  const sales = new Map<string, { units: number; revenue: number }>();
+  for (const item of items) {
+    if (!item.productId) continue;
+    const entry = sales.get(item.productId) ?? { units: 0, revenue: 0 };
+    entry.units += item.quantity;
+    entry.revenue += item.quantity * item.unitPrice;
+    sales.set(item.productId, entry);
+  }
+  const artwork = works.map((work) => ({ ...work, unitsSold: sales.get(work.id)?.units ?? 0, revenue: sales.get(work.id)?.revenue ?? 0 }));
+  const byId = new Map(artwork.map((work) => [work.id, work]));
+
+  // Collections are curated by admins; list the ones that feature this artist's works.
+  const workIds = works.map((work) => work.id);
+  const collections = workIds.length
+    ? await prisma.collection.findMany({ where: { ids: { hasSome: workIds } }, orderBy: { sort: "asc" } })
+    : [];
+  const featured = collections.map((collection) => {
+    const mine = collection.ids.filter((id) => byId.has(id));
+    return {
+      slug: collection.slug,
+      title: collection.title,
+      image: collection.image,
+      totalWorks: collection.ids.length,
+      artistWorks: mine.length,
+      unitsSold: mine.reduce((sum, id) => sum + (byId.get(id)?.unitsSold ?? 0), 0),
+      revenue: mine.reduce((sum, id) => sum + (byId.get(id)?.revenue ?? 0), 0),
+      works: mine.slice(0, 6).map((id) => ({ id, title: byId.get(id)!.title, image: byId.get(id)!.image })),
+    };
+  });
+
+  const rated = artwork.filter((work) => work.reviewCount > 0);
+  const reviews = rated.reduce((sum, work) => sum + work.reviewCount, 0);
+  res.json({
+    artwork,
+    collections: featured,
+    summary: {
+      works: artwork.length,
+      approved: artwork.filter((work) => work.status === "approved").length,
+      inReview: artwork.filter((work) => ["submitted", "changes_required"].includes(work.status)).length,
+      unitsSold: artwork.reduce((sum, work) => sum + work.unitsSold, 0),
+      revenue: artwork.reduce((sum, work) => sum + work.revenue, 0),
+      reviews,
+      avgRating: reviews ? rated.reduce((sum, work) => sum + work.rating * work.reviewCount, 0) / reviews : 0,
+      collections: featured.length,
+    },
+  });
+});
+
 adminRouter.post("/creators/:id/kyc", needAdmin("creators"), async (req, res) => {
   const { status } = parse(z.object({ status: z.enum(["verified", "pending", "expired"]) }), req.body);
   const artist = await prisma.artist.update({ where: { id: param(req, "id") }, data: { kyc: status, verified: status === "verified" ? true : undefined } });
