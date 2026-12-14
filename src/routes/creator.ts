@@ -364,8 +364,22 @@ creatorRouter.post("/orders/:orderId/items/:itemId/dispatch", async (req, res) =
 });
 
 creatorRouter.get("/inventory", async (req, res) => {
-  const works = await prisma.product.findMany({ where: { artistId: req.creatorId }, select: { id: true, title: true, fulfilment: true, stock: true, status: true }, orderBy: { title: "asc" } });
-  res.json(works.map((work) => ({ ...work, madeToOrder: work.stock === null })));
+  // Only works the admin has approved are stocked in the catalogue.
+  const works = await prisma.product.findMany({
+    where: { artistId: req.creatorId, status: "approved" },
+    select: {
+      id: true, slug: true, title: true, image: true, category: true, fulfilment: true, stock: true, status: true, basePrice: true, updatedAt: true,
+      variants: { select: { id: true, optionValues: true, sku: true, price: true, inventoryTracker: true, inventoryQuantity: true }, orderBy: { id: "asc" } },
+    },
+    orderBy: { updatedAt: "desc" },
+  });
+  const sold = await prisma.orderItem.groupBy({
+    by: ["productId"],
+    where: { creatorId: req.creatorId, status: { notIn: ["cancelled", "pending_payment"] } },
+    _sum: { quantity: true },
+  });
+  const sales = new Map(sold.map((row) => [row.productId, row._sum.quantity ?? 0]));
+  res.json(works.map((work) => ({ ...work, madeToOrder: work.stock === null, unitsSold: sales.get(work.id) ?? 0 })));
 });
 
 // ───────── analytics, earnings, payouts ─────────
