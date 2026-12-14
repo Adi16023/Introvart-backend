@@ -27,6 +27,7 @@ export const cardSchema = z.object({
   mobileAlign: z.enum(["left", "center", "right"]).optional(),
   mobileValign: z.enum(["top", "middle", "bottom"]).optional(),
   mobileShowText: z.boolean().optional(),
+  slot: z.number().int().min(1).max(24).optional(),
 });
 export const homepageSectionSchema = z.object({
   id, type: z.enum(["hero", "links", "products", "rooms", "artists", "colours", "occasions", "collections", "recent", "promotion", "deals", "cards", "text", "benefits", "spacer"]),
@@ -48,6 +49,7 @@ export const homepageSectionSchema = z.object({
   slideshow: z.boolean().default(false),
   slideSeconds: z.number().int().min(2).max(15).default(5),
   fullWidth: z.boolean().optional(),
+  promoCards: z.array(cardSchema).max(6).optional(),
 }).refine((section) => section.type !== "products" || section.source !== "collection" || Boolean(section.collectionSlug), "Choose a collection");
 export const homepageSchema = z.object({
   version: z.literal(1),
