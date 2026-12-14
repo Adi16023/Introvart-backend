@@ -5,7 +5,7 @@ import { cardSchema } from "./homepage";
 
 const KEY = "collections-banner";
 
-export const collectionsBannerSchema = z.object({
+const bannerSchema = z.object({
   enabled: z.boolean().default(false),
   slideshow: z.boolean().default(false),
   slideSeconds: z.number().int().min(2).max(15).default(5),
@@ -13,11 +13,18 @@ export const collectionsBannerSchema = z.object({
   cards: z.array(cardSchema).max(8).default([]),
 });
 
+/** The /collections index banner, plus one optional banner per collection page (keyed by slug). */
+export const collectionsBannerSchema = bannerSchema.extend({
+  byCollection: z.record(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/), bannerSchema).default({}),
+});
+
 export type CollectionsBanner = z.infer<typeof collectionsBannerSchema>;
 
-const EMPTY: CollectionsBanner = { enabled: false, slideshow: false, slideSeconds: 5, fullWidth: false, cards: [] };
+const EMPTY: CollectionsBanner = { enabled: false, slideshow: false, slideSeconds: 5, fullWidth: false, cards: [], byCollection: {} };
 
-function present(value: CollectionsBanner): CollectionsBanner {
+type Banner = z.infer<typeof bannerSchema>;
+
+function presentBanner<T extends Banner>(value: T): T {
   return {
     ...value,
     cards: value.cards.map((card) => ({
@@ -25,6 +32,13 @@ function present(value: CollectionsBanner): CollectionsBanner {
       image: card.image ? canonicalMediaUrl(card.image) : "",
       mobileImage: card.mobileImage ? canonicalMediaUrl(card.mobileImage) : "",
     })),
+  };
+}
+
+function present(value: CollectionsBanner): CollectionsBanner {
+  return {
+    ...presentBanner(value),
+    byCollection: Object.fromEntries(Object.entries(value.byCollection).map(([slug, banner]) => [slug, presentBanner(banner)])),
   };
 }
 
