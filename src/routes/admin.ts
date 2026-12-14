@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { syncCartRewards, type CartMilestone } from "../services/shopify/cart-rewards";
 import { notifyArtist } from "../services/notifications";
 import { z } from "zod";
 import { json, prisma } from "../lib/db";
@@ -264,7 +265,12 @@ const catalogueBody = z.object({ sizes: sizes.optional(), materials: materials.o
 const pricingBody = z.object({
   taxRate: z.coerce.number().min(0).max(0.5).optional(),
   freeShippingOver: z.coerce.number().int().min(0).optional(),
-  freeShippingMilestones: z.array(z.object({ amount: z.coerce.number().int().min(1), label: z.string().max(40) })).max(6).optional(),
+  freeShippingMilestones: z.array(z.object({
+    amount: z.coerce.number().int().min(1),
+    label: z.string().max(40),
+    reward: z.object({ kind: z.enum(["none", "percent", "fixed", "shipping"]), value: z.coerce.number().min(0).max(100000) }).optional(),
+    shopifyDiscountId: z.string().nullable().optional(),
+  })).max(6).optional(),
   cartTimerEnabled: z.boolean().optional(),
   cartTimerMinutes: z.coerce.number().int().min(1).max(120).optional(),
   cartTimerMessage: z.string().max(120).optional(),
@@ -280,13 +286,25 @@ const pricingBody = z.object({
 
 async function saveConfig(req: Parameters<typeof actorLabel>[0], body: z.infer<typeof catalogueBody> & z.infer<typeof pricingBody>, what: string) {
   for (const list of [body.sizes, body.materials, body.frames]) if (list && !unique(list)) throw badRequest("Option ids must be unique");
-  const { sizes: s, materials: m, frames: f, freeShippingMilestones: ms, ...rest } = body;
+  const { sizes: s, materials: m, frames: f, freeShippingMilestones: requested, ...rest } = body;
+  let ms = requested;
+  let rewardWarning: string | undefined;
+  if (requested) {
+    for (const entry of requested) {
+      if (entry.reward?.kind === "percent" && (entry.reward.value <= 0 || entry.reward.value > 90)) throw badRequest("Percent rewards must be between 1 and 90");
+      if (entry.reward?.kind === "fixed" && entry.reward.value <= 0) throw badRequest("Fixed rewards need an amount above 0");
+    }
+    const before = await prisma.config.findUnique({ where: { id: 1 }, select: { freeShippingMilestones: true } });
+    const synced = await syncCartRewards(Array.isArray(before?.freeShippingMilestones) ? (before.freeShippingMilestones as CartMilestone[]) : [], requested);
+    ms = synced.milestones;
+    rewardWarning = synced.warning;
+  }
   const config = await prisma.config.update({
     where: { id: 1 },
     data: { ...rest, ...(ms ? { freeShippingMilestones: json(ms) } : {}), ...(s ? { sizes: json(s) } : {}), ...(m ? { materials: json(m) } : {}), ...(f ? { frames: json(f) } : {}) },
   });
   await audit(prisma, actorLabel(req), what);
-  return config;
+  return rewardWarning ? { ...config, rewardWarning } : config;
 }
 
 adminRouter.get("/catalogue", needAdmin("catalogue"), async (_req, res) => {

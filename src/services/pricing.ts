@@ -8,7 +8,7 @@ export type FrameOption = { id: string; label: string; price: number; swatch: st
 export type PricingConfig = {
   taxRate: number;
   freeShippingOver: number;
-  freeShippingMilestones: { amount: number; label: string }[] | null;
+  freeShippingMilestones: { amount: number; label: string; reward?: { kind: string; value: number }; shopifyDiscountId?: string | null }[] | null;
   cartTimerEnabled: boolean;
   cartTimerMinutes: number;
   cartTimerMessage: string;
@@ -36,7 +36,7 @@ export async function loadConfig(db: Db = prisma): Promise<Settings> {
   return {
     taxRate: row.taxRate,
     freeShippingOver: row.freeShippingOver,
-    freeShippingMilestones: Array.isArray(row.freeShippingMilestones) ? (row.freeShippingMilestones as { amount: number; label: string }[]) : null,
+    freeShippingMilestones: Array.isArray(row.freeShippingMilestones) ? (row.freeShippingMilestones as NonNullable<PricingConfig["freeShippingMilestones"]>) : null,
     cartTimerEnabled: row.cartTimerEnabled,
     cartTimerMinutes: row.cartTimerMinutes,
     cartTimerMessage: row.cartTimerMessage,
