@@ -8,6 +8,10 @@ const hex = z.string().trim().regex(/^#[0-9a-fA-F]{6}$/, "Use a colour like #e10
 const href = z.string().trim().max(500)
   .refine((value) => value === "" || /^\/(?!\/)/.test(value) || /^https:\/\//i.test(value), "Use a path such as /shop or an https:// link");
 
+const LUCIDE_ICON = /^lucide:[A-Za-z0-9]{1,60}$/;
+const isAnnouncementIcon = (value: unknown): value is string =>
+  typeof value === "string" && ((ANNOUNCEMENT_ICON_IDS as readonly string[]).includes(value) || LUCIDE_ICON.test(value));
+
 export const ANNOUNCEMENT_ICON_IDS = [
   "bullet",
   "star",
@@ -23,6 +27,7 @@ export const ANNOUNCEMENT_ICON_IDS = [
   "flash",
   "none",
 ] as const;
+const announcementIcon = z.string().refine(isAnnouncementIcon, "Choose an icon from the list");
 
 export const announcementSchema = z.object({
   enabled: z.boolean(),
@@ -36,7 +41,7 @@ export const announcementSchema = z.object({
     id: z.string().trim().min(1).max(80),
     text: z.string().trim().min(1).max(160),
     href: href.default(""),
-    icon: z.enum(ANNOUNCEMENT_ICON_IDS).default("bullet"),
+    icon: announcementIcon.default("bullet"),
   })).max(10),
 });
 
@@ -51,7 +56,7 @@ function normalizeAnnouncement(value: unknown): Announcement | null {
   const messages = Array.isArray(raw.messages)
     ? raw.messages.map((entry, index) => {
         const message = entry && typeof entry === "object" ? entry as Record<string, unknown> : {};
-        const icon = typeof message.icon === "string" && (ANNOUNCEMENT_ICON_IDS as readonly string[]).includes(message.icon)
+        const icon = isAnnouncementIcon(message.icon)
           ? message.icon
           : "bullet";
         return {
