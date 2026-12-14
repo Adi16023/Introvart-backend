@@ -89,6 +89,7 @@ async function loadCodeOffers(): Promise<StorefrontOffer[]> {
       nodes: Array<{
         codeDiscount?: {
           title?: string;
+          summary?: string;
           codes?: { nodes: Array<{ code: string }> };
           customerGets?: {
             value?:
@@ -107,6 +108,7 @@ async function loadCodeOffers(): Promise<StorefrontOffer[]> {
         codeDiscount {
           ... on DiscountCodeBasic {
             title
+            summary
             codes(first: 5) { nodes { code } }
             customerGets {
               value {
@@ -129,15 +131,17 @@ async function loadCodeOffers(): Promise<StorefrontOffer[]> {
     if (!discount?.title) continue;
     const code = discount.codes?.nodes?.[0]?.code;
     if (!code) continue;
+    // Code discounts have no separate title in Shopify (the title is the code), so show Shopify's summary instead.
+    const title = discount.summary?.trim() || discount.title;
     const percentage = percentOf(discount.customerGets?.value?.percentage);
     const amount = Number(discount.customerGets?.value?.amount?.amount || 0);
     const min = Math.round(Number(discount.minimumRequirement?.greaterThanOrEqualToSubtotal?.amount || 0));
     if (percentage && percentage > 0) {
-      offers.push({ code, label: discount.title || `${percentage}% off`, kind: "percent", value: percentage, min });
+      offers.push({ code, label: title || `${percentage}% off`, kind: "percent", value: percentage, min });
     } else if (amount > 0) {
-      offers.push({ code, label: discount.title || `₹${Math.round(amount)} off`, kind: "flat", value: Math.round(amount), min });
+      offers.push({ code, label: title || `₹${Math.round(amount)} off`, kind: "flat", value: Math.round(amount), min });
     } else {
-      offers.push({ code, label: discount.title, kind: "percent", value: 0, min });
+      offers.push({ code, label: title, kind: "percent", value: 0, min });
     }
   }
   return offers;
