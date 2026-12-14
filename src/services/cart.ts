@@ -14,6 +14,8 @@ export type PricedLine = CartItem & {
   problem: string | null;
   variant: ProductVariant | null;
   variantTitle: string | null;
+  /** Shopify id of the chosen variant — the browser keys cart lines with it. */
+  shopifyVariantId: string | null;
   /** Automatic Shopify discount on this line (not a manually entered code). */
   discountLabel?: string | null;
   discountPercent?: number | null;
@@ -84,6 +86,7 @@ export async function loadPricedCart(db: Db, ownerId: string, config: PricingCon
       lineTotal: Math.round(price * item.quantity * 100) / 100,
       variant,
       variantTitle: variant ? variantLabel(variant) : null,
+      shopifyVariantId: variant?.shopifyVariantId ?? null,
       product: product
         ? { id: product.id, slug: product.slug, stock: product.stock, status: product.status, artistId: product.artistId, fulfilment: product.fulfilment, personalization: product.personalization }
         : null,

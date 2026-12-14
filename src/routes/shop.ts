@@ -301,7 +301,7 @@ shopRouter.post("/cart/items", async (req, res) => {
     const quantity = Math.min(20, existing.quantity + body.quantity);
     if (chosenVariant && !variantAvailable(chosenVariant, quantity)) throw conflict("The selected variant has insufficient stock");
     const item = await prisma.cartItem.update({ where: { id: existing.id }, data: { quantity } });
-    res.json(item);
+    res.json({ ...item, shopifyVariantId: chosenVariant?.shopifyVariantId ?? null });
     return;
   }
   const item = await prisma.cartItem.create({
@@ -320,7 +320,7 @@ shopRouter.post("/cart/items", async (req, res) => {
       giftMessage: body.giftMessage,
     },
   });
-  res.status(201).json(item);
+  res.status(201).json({ ...item, shopifyVariantId: chosenVariant?.shopifyVariantId ?? null });
 });
 
 shopRouter.patch("/cart/items/:id", async (req, res) => {
