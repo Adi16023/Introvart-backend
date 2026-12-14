@@ -47,7 +47,7 @@ type ShopifyCardProduct = {
   options: { name: string; values: string[] }[];
   metafieldArtist?: { value: string } | null;
   metafieldFulfilment?: { value: string } | null;
-  priceRangeV2?: { minVariantPrice?: { amount: string } | null } | null;
+  priceRangeV2?: { minVariantPrice?: { amount: string } | null; maxVariantPrice?: { amount: string } | null } | null;
   compareAtPriceRange?: { minVariantCompareAtPrice?: { amount: string } | null } | null;
 };
 
@@ -75,7 +75,7 @@ const PRODUCT_CARD_FIELDS = `
   options { name values }
   metafieldArtist: metafield(namespace: "introvart", key: "artist_id") { value }
   metafieldFulfilment: metafield(namespace: "introvart", key: "fulfilment") { value }
-  priceRangeV2 { minVariantPrice { amount } }
+  priceRangeV2 { minVariantPrice { amount } maxVariantPrice { amount } }
   compareAtPriceRange { minVariantCompareAtPrice { amount } }
 `;
 
@@ -272,6 +272,7 @@ function mapProductCard(
   }));
   const image = product.featuredImage?.url || images[0]?.src || "";
   const fromPrice = Math.round(Number(product.priceRangeV2?.minVariantPrice?.amount || 0));
+  const maxPrice = Math.round(Number(product.priceRangeV2?.maxVariantPrice?.amount || 0));
   const compareAtRaw = Number(product.compareAtPriceRange?.minVariantCompareAtPrice?.amount || 0);
   const tagDiscount = discountBadgeFromTags(product.tags);
   const resolvedDiscountLabel = discountLabel || tagDiscount;
@@ -319,6 +320,7 @@ function mapProductCard(
     createdAt: product.createdAt,
     artist: publicArtist,
     fromPrice,
+    priceVaries: maxPrice > fromPrice,
     compareAtFromPrice,
     discountPercent,
     discountLabel: resolvedDiscountLabel,
