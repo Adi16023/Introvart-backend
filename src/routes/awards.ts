@@ -12,7 +12,7 @@ awardsRouter.use(staffGate, needAdmin("awards"));
 const awardBody = z.object({
   name: z.string().trim().min(2).max(80),
   description: z.string().trim().max(300).default(""),
-  icon: z.string().trim().min(1).max(8).default("🏆"),
+  icon: z.string().trim().min(1).max(500).refine((value) => !/^https?:\/\//i.test(value) || /^https?:\/\/\S+$/i.test(value), "Badge image URL looks wrong").default("🏆"),
   mode: z.enum(["manual", "automatic"]),
   metric: z.enum(AWARD_METRICS).nullish(),
   threshold: z.coerce.number().min(0).nullish(),
