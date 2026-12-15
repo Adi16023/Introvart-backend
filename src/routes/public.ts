@@ -1,4 +1,5 @@
 import { loadOccasions } from "../services/occasions";
+import { loadPublicFlashSale } from "../services/flashSale";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/db";
@@ -273,6 +274,11 @@ publicRouter.get("/footer", async (_req, res) => {
 publicRouter.post("/newsletter", async (req, res) => {
   const { email } = parse(newsletterSchema, req.body);
   res.status(201).json(await subscribeNewsletter(email));
+});
+
+publicRouter.get("/flash-sale", async (_req, res) => {
+  res.set("Cache-Control", "public, max-age=30");
+  res.json(await loadPublicFlashSale());
 });
 
 publicRouter.get("/promo-popup", async (_req, res) => {

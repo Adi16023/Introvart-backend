@@ -30,7 +30,7 @@ export const cardSchema = z.object({
   slot: z.number().int().min(1).max(24).optional(),
 });
 export const homepageSectionSchema = z.object({
-  id, type: z.enum(["hero", "links", "products", "rooms", "artists", "colours", "occasions", "collections", "recent", "promotion", "deals", "cards", "text", "benefits", "spacer"]),
+  id, type: z.enum(["hero", "links", "products", "rooms", "artists", "colours", "occasions", "collections", "recent", "promotion", "deals", "cards", "text", "benefits", "spacer", "flash-sale"]),
   enabled: z.boolean(), title: z.string().max(200), subtitle: z.string().max(2000),
   eyebrow: z.string().max(160), href, buttonLabel: z.string().max(80),
   background: hex, textColor: hex, align: z.enum(["left", "center", "right"]),

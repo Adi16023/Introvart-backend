@@ -15,6 +15,7 @@ import { createOccasion, deleteOccasion, importLegacyOccasions, loadOccasions, s
 import { loadProductSections, productSectionsSchema, saveProductSections } from "../services/productSections";
 import { loadSearchSettings, saveSearchSettings, searchSettingsSchema } from "../services/searchSettings";
 import { loadPromoPopup, promoPopupSchema, savePromoPopup } from "../services/promoPopup";
+import { flashSaleSchema, loadFlashSale, saveFlashSale } from "../services/flashSale";
 import { commissions } from "../services/commissions";
 import { issueGiftCard } from "../services/giftcards";
 import { grossMerchandiseValue } from "./admin";
@@ -375,6 +376,20 @@ adminContentRouter.put("/cms/popup", needAdmin("cms"), async (req, res) => {
   const saved = await savePromoPopup({ ...body, image });
   invalidateStorefrontHome();
   await audit(prisma, actorLabel(req), "Updated promo popup");
+  res.json(saved);
+});
+
+adminContentRouter.get("/cms/flash-sale", needAdmin("cms"), async (_req, res) => {
+  res.json(await loadFlashSale());
+});
+
+adminContentRouter.put("/cms/flash-sale", needAdmin("cms"), async (req, res) => {
+  const body = parse(flashSaleSchema, req.body);
+  let saved;
+  try { saved = await saveFlashSale(body); }
+  catch (error) { throw badRequest(error instanceof Error ? error.message : "Could not save the flash sale"); }
+  invalidateStorefrontHome();
+  await audit(prisma, actorLabel(req), `Updated flash sale${body.code ? ` (code ${body.code})` : ""}`);
   res.json(saved);
 });
 
