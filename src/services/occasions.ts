@@ -1,11 +1,10 @@
 import { prisma, json } from "../lib/db";
-import { canonicalMediaUrl, getObject, keyFromRef } from "../lib/storage";
+import { getObject, keyFromRef } from "../lib/storage";
 import { numericIdFromGid, shopifyAdminGraphql, shopifyConfigured } from "./shopify/client";
 
 /** Every occasion is a Shopify collection whose handle starts with this prefix. */
 export const OCCASION_PREFIX = "occasion-";
 const ORDER_KEY = "occasion-order";
-const IMAGE_KEY = "occasion-images";
 
 export type OccasionItem = {
   slug: string;
@@ -22,20 +21,6 @@ type RemoteCollection = { id: string; handle: string; title: string; description
 async function savedOrder(): Promise<string[]> {
   const row = await prisma.siteSetting.findUnique({ where: { key: ORDER_KEY } });
   return Array.isArray(row?.data) ? (row.data as unknown[]).filter((value): value is string => typeof value === "string") : [];
-}
-
-/** Images uploaded in the CMS are kept here, so a Shopify image fetch problem can never block saving an occasion. */
-async function savedImages(): Promise<Record<string, string>> {
-  const row = await prisma.siteSetting.findUnique({ where: { key: IMAGE_KEY } });
-  const data = row?.data;
-  if (!data || typeof data !== "object" || Array.isArray(data)) return {};
-  return Object.fromEntries(Object.entries(data as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
-}
-
-async function setImage(slug: string, image: string) {
-  const images = await savedImages();
-  if (image) images[slug] = image; else delete images[slug];
-  await prisma.siteSetting.upsert({ where: { key: IMAGE_KEY }, update: { data: json(images) }, create: { key: IMAGE_KEY, data: json(images) } });
 }
 
 function ordered(items: OccasionItem[], order: string[]): OccasionItem[] {
@@ -74,11 +59,7 @@ export async function loadOccasions(): Promise<OccasionItem[]> {
   if (!shopifyConfigured()) return legacyOccasions();
   const remote = await remoteOccasions();
   if (!remote.length) return legacyOccasions();
-  const images = await savedImages();
-  return ordered(remote, await savedOrder()).map((item) => {
-    const image = images[item.slug] || item.image;
-    return { ...item, image: image ? canonicalMediaUrl(image) : "" };
-  });
+  return ordered(remote, await savedOrder());
 }
 
 /** Handles of occasion collections, so the regular collections list can leave them out. */
@@ -95,13 +76,23 @@ function failIfErrors(errors: { message: string }[]) {
   if (errors.length) throw new Error(errors.map((error) => error.message).join("; "));
 }
 
+const isShopifyCdn = (ref: string) => /^https:\/\/cdn\.shopify\.com\//.test(ref);
+
 /**
- * Put the CMS image on the Shopify collection too. Our own files are sent to Shopify's staged upload target
- * directly, so Shopify never has to fetch them from our server.
+ * Upload an image to the occasion's Shopify collection. Files from our CMS go straight to Shopify's staged upload
+ * target, so Shopify never has to fetch them from our server. Shopify is the only place the image is kept.
  */
-async function pushImageToShopify(slug: string, imageRef: string) {
+async function setShopifyImage(slug: string, imageRef: string) {
   const id = await findId(slug);
   if (!id) throw new Error("Occasion not found in Shopify.");
+  if (!imageRef) {
+    const cleared = await shopifyAdminGraphql<{ collectionUpdate: { userErrors: { message: string }[] } }>(
+      `mutation($input: CollectionInput!) { collectionUpdate(input: $input) { userErrors { message } } }`,
+      { input: { id, image: null } },
+    );
+    failIfErrors(cleared.collectionUpdate.userErrors);
+    return;
+  }
   let src = imageRef;
   const key = keyFromRef(imageRef);
   if (key) {
@@ -131,18 +122,23 @@ async function pushImageToShopify(slug: string, imageRef: string) {
     { input: { id, image: { src } } },
   );
   failIfErrors(result.collectionUpdate.userErrors);
+  await waitForImage(slug);
 }
 
-/** Saves the image in the CMS first, then mirrors it to Shopify. Returns a warning when the mirror failed. */
-async function saveImage(slug: string, image: string): Promise<string | null> {
-  const unchanged = (await savedImages())[slug] === image;
-  await setImage(slug, image);
-  if (!image || unchanged) return null;
-  try { await pushImageToShopify(slug, image); return null; }
-  catch (error) { return `Saved here, but the image could not be sent to Shopify: ${error instanceof Error ? error.message : "unknown error"}`; }
+/** Shopify processes the image after the update returns; wait briefly so the list shows it straight away. */
+async function waitForImage(slug: string) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const data = await shopifyAdminGraphql<{ collectionByHandle: { image: { url: string } | null } | null }>(
+      `query($handle: String!) { collectionByHandle(handle: $handle) { image { url } } }`,
+      { handle: `${OCCASION_PREFIX}${slug}` },
+    );
+    if (data.collectionByHandle?.image?.url) return;
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  }
+  throw new Error("Shopify accepted the image but has not finished processing it. Check the collection in Shopify.");
 }
 
-export async function createOccasion(input: { slug: string; title: string; lede: string; image?: string }): Promise<string | null> {
+export async function createOccasion(input: { slug: string; title: string; lede: string; image?: string }) {
   if (!shopifyConfigured()) throw new Error("Shopify is not configured.");
   if (await findId(input.slug)) throw new Error("That occasion already exists.");
   const created = await shopifyAdminGraphql<{ collectionCreate: { collection: { id: string } | null; userErrors: { message: string }[] } }>(
@@ -150,27 +146,37 @@ export async function createOccasion(input: { slug: string; title: string; lede:
     { input: { title: input.title, handle: `${OCCASION_PREFIX}${input.slug}`, descriptionHtml: input.lede } },
   );
   failIfErrors(created.collectionCreate.userErrors);
-  const order = await savedOrder();
-  await saveOrder([...order.filter((slug) => slug !== input.slug), input.slug]);
-  return input.image ? saveImage(input.slug, input.image) : null;
+  if (input.image) {
+    try { await setShopifyImage(input.slug, input.image); }
+    catch (error) {
+      // No half-made occasions: if the image cannot reach Shopify, the occasion is not created.
+      await deleteOccasion(input.slug).catch(() => undefined);
+      throw new Error(`The image could not be uploaded to Shopify, so the occasion was not created. ${error instanceof Error ? error.message : ""}`.trim());
+    }
+  }
+  await saveOrder([...(await savedOrder()).filter((slug) => slug !== input.slug), input.slug]);
 }
 
-export async function updateOccasion(slug: string, input: { title?: string; lede?: string; image?: string }): Promise<string | null> {
+export async function updateOccasion(slug: string, input: { title?: string; lede?: string; image?: string }) {
   if (!shopifyConfigured()) throw new Error("Shopify is not configured.");
   const id = await findId(slug);
   if (!id) throw new Error("Occasion not found in Shopify.");
-  const result = await shopifyAdminGraphql<{ collectionUpdate: { userErrors: { message: string }[] } }>(
-    `mutation($input: CollectionInput!) { collectionUpdate(input: $input) { userErrors { message } } }`,
-    {
-      input: {
-        id,
-        ...(input.title !== undefined ? { title: input.title } : {}),
-        ...(input.lede !== undefined ? { descriptionHtml: input.lede } : {}),
-      },
-    },
-  );
-  failIfErrors(result.collectionUpdate.userErrors);
-  return input.image !== undefined ? saveImage(slug, input.image) : null;
+  // An image that is already Shopify's own is unchanged; only a new upload (or removal) is sent.
+  const current = input.image === "" ? await shopifyAdminGraphql<{ collectionByHandle: { image: { url: string } | null } | null }>(
+    `query($handle: String!) { collectionByHandle(handle: $handle) { image { url } } }`, { handle: `${OCCASION_PREFIX}${slug}` },
+  ) : null;
+  const removing = input.image === "" && Boolean(current?.collectionByHandle?.image?.url);
+  if (input.image !== undefined && (removing || (input.image !== "" && !isShopifyCdn(input.image)))) {
+    try { await setShopifyImage(slug, input.image); }
+    catch (error) { throw new Error(`The image could not be uploaded to Shopify; nothing was changed. ${error instanceof Error ? error.message : ""}`.trim()); }
+  }
+  if (input.title !== undefined || input.lede !== undefined) {
+    const result = await shopifyAdminGraphql<{ collectionUpdate: { userErrors: { message: string }[] } }>(
+      `mutation($input: CollectionInput!) { collectionUpdate(input: $input) { userErrors { message } } }`,
+      { input: { id, ...(input.title !== undefined ? { title: input.title } : {}), ...(input.lede !== undefined ? { descriptionHtml: input.lede } : {}) } },
+    );
+    failIfErrors(result.collectionUpdate.userErrors);
+  }
 }
 
 export async function deleteOccasion(slug: string) {
@@ -184,7 +190,6 @@ export async function deleteOccasion(slug: string) {
     failIfErrors(result.collectionDelete.userErrors);
   }
   await saveOrder((await savedOrder()).filter((entry) => entry !== slug));
-  await setImage(slug, "");
 }
 
 export async function saveOrder(slugs: string[]) {
