@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { json, prisma } from "../lib/db";
+import { canonicalMediaUrl } from "../lib/storage";
 
 const KEY = "product-sections";
 
@@ -9,6 +10,7 @@ const list = (fallback: string[]) => z.array(z.string().trim().min(1).max(160)).
 const finishSection = (defaults: { label: string; headline: string; body: string; listTitle: string; items: string[] }) =>
   z.object({
     enabled: z.boolean().default(true),
+    image: z.string().trim().max(1000).default(""),
     label: text(60, defaults.label),
     headline: text(120, defaults.headline),
     body: text(1200, defaults.body),
@@ -72,6 +74,7 @@ export const productSectionsSchema = z.object({
   presentation: finishSection(DEFAULTS.presentation).prefault({}),
   story: z.object({
     enabled: z.boolean().default(true),
+    image: z.string().trim().max(1000).default(""),
     label: text(60, DEFAULTS.story.label),
     headline: text(120, DEFAULTS.story.headline),
     intro: z.array(z.string().trim().min(1).max(600)).max(4).default(DEFAULTS.story.intro),
@@ -82,14 +85,24 @@ export const productSectionsSchema = z.object({
 
 export type ProductSections = z.infer<typeof productSectionsSchema>;
 
+function present(value: ProductSections): ProductSections {
+  const url = (image: string) => (image ? canonicalMediaUrl(image) : "");
+  return {
+    ...value,
+    print: { ...value.print, image: url(value.print.image) },
+    presentation: { ...value.presentation, image: url(value.presentation.image) },
+    story: { ...value.story, image: url(value.story.image) },
+  };
+}
+
 export async function loadProductSections(): Promise<ProductSections> {
   const row = await prisma.siteSetting.findUnique({ where: { key: KEY } });
   const parsed = productSectionsSchema.safeParse(row?.data ?? {});
-  return parsed.success ? parsed.data : productSectionsSchema.parse({});
+  return present(parsed.success ? parsed.data : productSectionsSchema.parse({}));
 }
 
 export async function saveProductSections(input: ProductSections): Promise<ProductSections> {
   const saved = productSectionsSchema.parse(input);
   await prisma.siteSetting.upsert({ where: { key: KEY }, update: { data: json(saved) }, create: { key: KEY, data: json(saved) } });
-  return saved;
+  return present(saved);
 }
