@@ -5,7 +5,7 @@ import { conflict } from "../lib/http";
 import { canonicalMediaUrl } from "../lib/storage";
 
 const KEY = "homepage";
-export const HOMEPAGE_LAYOUTS = ["grid", "all-small", "equidistant", "one-big", "big-left", "big-right", "hero", "two-big"] as const;
+export const HOMEPAGE_LAYOUTS = ["grid", "all-small", "equidistant", "one-big", "big-left", "big-right", "hero", "two-big", "tiles"] as const;
 const LAYOUTS = HOMEPAGE_LAYOUTS;
 const href = z.string().trim().max(1000).refine(
   (value) => value === "" || (/^\/(?!\/)/.test(value) && !/[\\\u0000-\u0020]/.test(value)) || /^https:\/\/[^\\\s]+$/i.test(value),

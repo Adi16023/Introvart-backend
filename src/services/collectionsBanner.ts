@@ -15,12 +15,14 @@ const bannerSchema = z.object({
 
 /** The /collections index banner, plus one optional banner per collection page (keyed by slug). */
 export const collectionsBannerSchema = bannerSchema.extend({
+  /** How the /collections index lists collections: image cards or the bordered tile grid. */
+  view: z.enum(["cards", "tiles"]).default("cards"),
   byCollection: z.record(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/), bannerSchema).default({}),
 });
 
 export type CollectionsBanner = z.infer<typeof collectionsBannerSchema>;
 
-const EMPTY: CollectionsBanner = { enabled: false, slideshow: false, slideSeconds: 5, fullWidth: false, cards: [], byCollection: {} };
+const EMPTY: CollectionsBanner = { view: "cards", enabled: false, slideshow: false, slideSeconds: 5, fullWidth: false, cards: [], byCollection: {} };
 
 type Banner = z.infer<typeof bannerSchema>;
 
