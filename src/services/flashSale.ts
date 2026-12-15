@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { json, prisma } from "../lib/db";
+import { canonicalMediaUrl } from "../lib/storage";
 import { shopifyAdminGraphql, shopifyConfigured } from "./shopify/client";
 
 const KEY = "flash-sale";
@@ -19,12 +20,15 @@ export const flashSaleSchema = z.object({
   percentOff: z.number().int().min(0).max(90),
   buttonLabel: z.string().trim().max(40),
   href,
+  image: z.string().trim().max(2000).default(""),
+  background: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/, "Use a colour like #1f1f1f").default("#1f1f1f"),
+  textColor: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/, "Use a colour like #ffffff").default("#ffffff"),
 });
 
 export type FlashSale = z.infer<typeof flashSaleSchema>;
 
 export const DEFAULT_FLASH_SALE: FlashSale = {
-  enabled: false, eyebrow: "Flash sale", title: "Ends soon", subtitle: "", endsAt: "", code: "", percentOff: 0, buttonLabel: "Shop the sale", href: "/shop",
+  enabled: false, eyebrow: "Flash sale", title: "Ends soon", subtitle: "", endsAt: "", code: "", percentOff: 0, buttonLabel: "Shop the sale", href: "/shop", image: "", background: "#1f1f1f", textColor: "#ffffff",
 };
 
 type DiscountRef = { id: string; code: string };
@@ -36,7 +40,8 @@ async function read<T>(key: string): Promise<T | null> {
 
 export async function loadFlashSale(): Promise<FlashSale> {
   const parsed = flashSaleSchema.safeParse({ ...DEFAULT_FLASH_SALE, ...(await read<Record<string, unknown>>(KEY) ?? {}) });
-  return parsed.success ? parsed.data : DEFAULT_FLASH_SALE;
+  const data = parsed.success ? parsed.data : DEFAULT_FLASH_SALE;
+  return { ...data, image: data.image ? canonicalMediaUrl(data.image) : "" };
 }
 
 /** What the storefront may see: only a live sale, never an expired or half-filled one. */

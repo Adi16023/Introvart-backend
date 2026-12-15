@@ -384,7 +384,8 @@ adminContentRouter.get("/cms/flash-sale", needAdmin("cms"), async (_req, res) =>
 });
 
 adminContentRouter.put("/cms/flash-sale", needAdmin("cms"), async (req, res) => {
-  const body = parse(flashSaleSchema, req.body);
+  const parsed = parse(flashSaleSchema, req.body);
+  const body = { ...parsed, image: parsed.image ? await resolveCmsImage(req, parsed.image, "Flash sale image") : "" };
   let saved;
   try { saved = await saveFlashSale(body); }
   catch (error) { throw badRequest(error instanceof Error ? error.message : "Could not save the flash sale"); }
