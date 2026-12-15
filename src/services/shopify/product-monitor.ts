@@ -5,6 +5,7 @@ export type MonitorFilters = {
   status: "all" | "active" | "draft" | "archived";
   vendor: string;
   productType: string;
+  collection: string;
   stock: "all" | "in" | "out";
   sort: "updated" | "created" | "title" | "inventory";
   cursor: string;
@@ -40,11 +41,12 @@ const FIELDS = `
 
 const quote = (value: string) => `"${value.replace(/["\\]/g, "")}"`;
 
-export function monitorSearch(filters: Pick<MonitorFilters, "q" | "status" | "vendor" | "productType" | "stock">) {
+export function monitorSearch(filters: Pick<MonitorFilters, "q" | "status" | "vendor" | "productType" | "stock"> & { collection?: string }) {
   const parts: string[] = [];
   if (filters.status !== "all") parts.push(`status:${filters.status}`);
   if (filters.vendor) parts.push(`vendor:${quote(filters.vendor)}`);
   if (filters.productType) parts.push(`product_type:${quote(filters.productType)}`);
+  if (filters.collection && /^\d{5,20}$/.test(filters.collection)) parts.push(`collection_id:${filters.collection}`);
   if (filters.stock === "out") parts.push("inventory_total:<=0");
   if (filters.stock === "in") parts.push("inventory_total:>0");
   const text = filters.q.trim().replace(/["\\():*]/g, " ").trim();
@@ -101,6 +103,7 @@ export async function monitorProducts(filters: MonitorFilters) {
 export async function monitorFacets() {
   const data = await shopifyAdminGraphql<{
     shop: { productVendors: { nodes: string[] }; productTypes: { nodes: string[] } };
+    collections: { nodes: { id: string; title: string }[] };
     all: { count: number };
     active: { count: number };
     draft: { count: number };
@@ -109,6 +112,7 @@ export async function monitorFacets() {
   }>(
     `query {
       shop { productVendors(first: 250) { nodes } productTypes(first: 250) { nodes } }
+      collections(first: 250, sortKey: TITLE) { nodes { id title } }
       all: productsCount { count }
       active: productsCount(query: "status:active") { count }
       draft: productsCount(query: "status:draft") { count }
@@ -119,6 +123,7 @@ export async function monitorFacets() {
   return {
     vendors: data.shop.productVendors.nodes.filter(Boolean).sort((a, b) => a.localeCompare(b)),
     productTypes: data.shop.productTypes.nodes.filter(Boolean).sort((a, b) => a.localeCompare(b)),
+    collections: data.collections.nodes.map((node) => ({ id: numericIdFromGid(node.id) ?? node.id, title: node.title })),
     counts: { all: data.all.count, active: data.active.count, draft: data.draft.count, archived: data.archived.count, outOfStock: data.out.count },
   };
 }
