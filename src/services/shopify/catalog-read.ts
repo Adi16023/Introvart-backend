@@ -478,7 +478,8 @@ export async function shopifyListCollections() {
     }
   }`);
   return data.collections.nodes
-    .filter((collection) => collection.handle !== "frontpage")
+    // Occasions are collections too, but they live under "Shop by occasion", not in the collections list.
+    .filter((collection) => collection.handle !== "frontpage" && !collection.handle.startsWith("occasion-"))
     .map((collection, index) => presentCollection(collection, index));
 }
 

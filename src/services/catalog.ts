@@ -1,3 +1,4 @@
+import { OCCASION_PREFIX } from "./occasions";
 import type { Artist, Product } from "@prisma/client";
 import { prisma } from "../lib/db";
 import { canonicalMediaUrl } from "../lib/storage";
@@ -89,6 +90,9 @@ const artistSelect = { select: { id: true, slug: true, name: true, city: true, v
 export async function listProducts(query: CatalogQuery) {
   if (shopifyConfigured()) {
     // Storefront catalogue is Shopify ACTIVE only — never fall back to Neon (drafts can still be "approved" there).
+    if (query.mode === "occasion" && query.value) {
+      return shopifyProductsInCollection(`${OCCASION_PREFIX}${query.value}`, { page: query.page, limit: query.limit, q: query.q, sort: query.sort });
+    }
     if (query.mode === "collection" && query.value) {
       return shopifyProductsInCollection(query.value, {
         page: query.page,

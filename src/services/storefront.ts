@@ -1,3 +1,4 @@
+import { loadOccasions } from "./occasions";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/db";
 import { canonicalMediaUrl } from "../lib/storage";
@@ -64,7 +65,7 @@ async function buildStorefrontHome() {
         bannerHref: true, bannerButtonLabel: true, bannerImage: true, relatedTitle: true, relatedCollectionSlugs: true,
       },
     }),
-    prisma.occasion.findMany({ orderBy: { sort: "asc" } }),
+    loadOccasions(),
     prisma.artist.findMany({
       where: { verified: true, suspended: false }, orderBy: { name: "asc" }, take: 6,
       select: { id: true, slug: true, name: true, city: true, portrait: true, cover: true },

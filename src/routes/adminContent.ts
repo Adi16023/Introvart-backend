@@ -11,6 +11,7 @@ import { analyticsOverview } from "../services/analytics";
 import { announcementSchema, loadAnnouncement, saveAnnouncement } from "../services/announcement";
 import { footerSchema, loadFooter, saveFooter } from "../services/footer";
 import { collectionsBannerSchema, loadCollectionsBanner, saveCollectionsBanner } from "../services/collectionsBanner";
+import { createOccasion, deleteOccasion, importLegacyOccasions, loadOccasions, saveOrder as saveOccasionOrder, updateOccasion } from "../services/occasions";
 import { loadProductSections, productSectionsSchema, saveProductSections } from "../services/productSections";
 import { loadSearchSettings, saveSearchSettings, searchSettingsSchema } from "../services/searchSettings";
 import { loadPromoPopup, promoPopupSchema, savePromoPopup } from "../services/promoPopup";
@@ -68,7 +69,7 @@ adminContentRouter.get("/cms", needAdmin("cms"), async (_req, res) => {
     prisma.blog.findMany({ orderBy: { createdAt: "desc" } }),
     prisma.policy.findMany(),
     prisma.collection.findMany({ orderBy: { sort: "asc" } }),
-    prisma.occasion.findMany({ orderBy: { sort: "asc" } }),
+    loadOccasions(),
   ]);
   res.json({ banners, posts, policies, collections: collections.map((collection) => presentCollection(collection)), occasions });
 });
@@ -174,21 +175,60 @@ async function assertRelatedCollections(slug: string | null, related: string[]) 
 // adminContentRouter.patch("/cms/collections/:slug", …)
 // adminContentRouter.delete("/cms/collections/:slug", …)
 
-const occasionBody = z.object({ title: z.string().min(2).max(60), lede: z.string().max(300).default(""), sort: z.coerce.number().int().default(0) });
+const absoluteImage = (value: string) => canonicalMediaUrl(value);
+
+const occasionBody = z.object({
+  title: z.string().trim().min(2).max(60),
+  lede: z.string().trim().max(300).default(""),
+  image: z.string().trim().max(1000).default(""),
+});
+
+/** Occasions are Shopify collections (handle occasion-<slug>); the admin edits them here. */
+adminContentRouter.get("/cms/occasions", needAdmin("cms"), async (_req, res) => {
+  res.json(await loadOccasions());
+});
 
 adminContentRouter.post("/cms/occasions", needAdmin("cms"), async (req, res) => {
   const body = parse(occasionBody, req.body);
   const slug = slugify(body.title);
-  if (await prisma.occasion.findUnique({ where: { slug } })) throw conflict("That occasion exists");
-  res.status(201).json(await prisma.occasion.create({ data: { slug, ...body } }));
+  if (!slug) throw badRequest("Give the occasion a name with letters or numbers");
+  try { await createOccasion({ slug, ...body, image: body.image ? absoluteImage(body.image) : undefined }); }
+  catch (error) { throw badRequest(error instanceof Error ? error.message : "Could not create the occasion"); }
+  invalidateStorefrontHome();
+  await audit(prisma, actorLabel(req), `Created occasion ${body.title}`);
+  res.status(201).json(await loadOccasions());
 });
 
 adminContentRouter.patch("/cms/occasions/:slug", needAdmin("cms"), async (req, res) => {
-  res.json(await prisma.occasion.update({ where: { slug: param(req, "slug") }, data: parse(occasionBody.partial(), req.body) }));
+  const body = parse(occasionBody.partial(), req.body);
+  try { await updateOccasion(param(req, "slug"), { ...body, image: body.image ? absoluteImage(body.image) : undefined }); }
+  catch (error) { throw badRequest(error instanceof Error ? error.message : "Could not update the occasion"); }
+  invalidateStorefrontHome();
+  await audit(prisma, actorLabel(req), `Updated occasion ${param(req, "slug")}`);
+  res.json(await loadOccasions());
+});
+
+adminContentRouter.put("/cms/occasions-order", needAdmin("cms"), async (req, res) => {
+  const body = parse(z.object({ slugs: z.array(z.string().max(120)).max(100) }), req.body);
+  await saveOccasionOrder(body.slugs);
+  invalidateStorefrontHome();
+  res.json(await loadOccasions());
+});
+
+adminContentRouter.post("/cms/occasions-import", needAdmin("cms"), async (req, res) => {
+  let created: string[] = [];
+  try { created = await importLegacyOccasions(); }
+  catch (error) { throw badRequest(error instanceof Error ? error.message : "Could not import occasions"); }
+  invalidateStorefrontHome();
+  await audit(prisma, actorLabel(req), `Imported ${created.length} occasions into Shopify`);
+  res.json({ created, occasions: await loadOccasions() });
 });
 
 adminContentRouter.delete("/cms/occasions/:slug", needAdmin("cms"), async (req, res) => {
-  await prisma.occasion.delete({ where: { slug: param(req, "slug") } });
+  try { await deleteOccasion(param(req, "slug")); }
+  catch (error) { throw badRequest(error instanceof Error ? error.message : "Could not delete the occasion"); }
+  invalidateStorefrontHome();
+  await audit(prisma, actorLabel(req), `Deleted occasion ${param(req, "slug")}`);
   res.status(204).end();
 });
 

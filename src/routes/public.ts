@@ -1,3 +1,4 @@
+import { loadOccasions } from "../services/occasions";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/db";
@@ -84,7 +85,7 @@ publicRouter.get("/home", async (_req, res) => {
   const [banners, collections, occasions, artists] = await Promise.all([
     prisma.banner.findMany({ where: { active: true }, orderBy: { sort: "asc" } }),
     prisma.collection.findMany({ orderBy: { sort: "asc" } }),
-    prisma.occasion.findMany({ orderBy: { sort: "asc" } }),
+    loadOccasions(),
     prisma.artist.findMany({ where: { verified: true, suspended: false }, take: 6 }),
   ]);
   let trending: ReturnType<typeof present>[] = [];
@@ -315,13 +316,13 @@ publicRouter.get("/collections/:slug", async (req, res) => {
 });
 
 publicRouter.get("/occasions", async (_req, res) => {
-  res.json(await prisma.occasion.findMany({ orderBy: { sort: "asc" } }));
+  res.json(await loadOccasions());
 });
 
 publicRouter.get("/occasions/:slug", async (req, res) => {
-  const occasion = await prisma.occasion.findUnique({ where: { slug: param(req, "slug") } });
+  const occasion = (await loadOccasions()).find((item) => item.slug === param(req, "slug"));
   if (!occasion) throw notFound("Occasion not found");
-  const works = await listProducts({ mode: "occasion", value: occasion.title, page: 1, limit: 100 });
+  const works = await listProducts({ mode: "occasion", value: occasion.slug, page: 1, limit: 100 });
   res.json({ ...occasion, products: works.items });
 });
 
