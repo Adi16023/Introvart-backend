@@ -5,6 +5,7 @@ import { numericIdFromGid, shopifyAdminGraphql, shopifyConfigured } from "./shop
 /** Every occasion is a Shopify collection whose handle starts with this prefix. */
 export const OCCASION_PREFIX = "occasion-";
 const ORDER_KEY = "occasion-order";
+const IMAGE_KEY = "occasion-images";
 
 export type OccasionItem = {
   slug: string;
@@ -21,6 +22,20 @@ type RemoteCollection = { id: string; handle: string; title: string; description
 async function savedOrder(): Promise<string[]> {
   const row = await prisma.siteSetting.findUnique({ where: { key: ORDER_KEY } });
   return Array.isArray(row?.data) ? (row.data as unknown[]).filter((value): value is string => typeof value === "string") : [];
+}
+
+/** Images uploaded in the CMS are kept here, so a Shopify image fetch problem can never block saving an occasion. */
+async function savedImages(): Promise<Record<string, string>> {
+  const row = await prisma.siteSetting.findUnique({ where: { key: IMAGE_KEY } });
+  const data = row?.data;
+  if (!data || typeof data !== "object" || Array.isArray(data)) return {};
+  return Object.fromEntries(Object.entries(data as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+}
+
+async function setImage(slug: string, image: string) {
+  const images = await savedImages();
+  if (image) images[slug] = image; else delete images[slug];
+  await prisma.siteSetting.upsert({ where: { key: IMAGE_KEY }, update: { data: json(images) }, create: { key: IMAGE_KEY, data: json(images) } });
 }
 
 function ordered(items: OccasionItem[], order: string[]): OccasionItem[] {
@@ -59,7 +74,11 @@ export async function loadOccasions(): Promise<OccasionItem[]> {
   if (!shopifyConfigured()) return legacyOccasions();
   const remote = await remoteOccasions();
   if (!remote.length) return legacyOccasions();
-  return ordered(remote, await savedOrder()).map((item) => ({ ...item, image: item.image ? canonicalMediaUrl(item.image) : "" }));
+  const images = await savedImages();
+  return ordered(remote, await savedOrder()).map((item) => {
+    const image = images[item.slug] || item.image;
+    return { ...item, image: image ? canonicalMediaUrl(image) : "" };
+  });
 }
 
 /** Handles of occasion collections, so the regular collections list can leave them out. */
@@ -81,11 +100,12 @@ export async function createOccasion(input: { slug: string; title: string; lede:
   if (await findId(input.slug)) throw new Error("That occasion already exists.");
   const created = await shopifyAdminGraphql<{ collectionCreate: { collection: { id: string } | null; userErrors: { message: string }[] } }>(
     `mutation($input: CollectionInput!) { collectionCreate(input: $input) { collection { id } userErrors { message } } }`,
-    { input: { title: input.title, handle: `${OCCASION_PREFIX}${input.slug}`, descriptionHtml: input.lede, ...(input.image ? { image: { src: input.image } } : {}) } },
+    { input: { title: input.title, handle: `${OCCASION_PREFIX}${input.slug}`, descriptionHtml: input.lede } },
   );
   failIfErrors(created.collectionCreate.userErrors);
   const order = await savedOrder();
   await saveOrder([...order.filter((slug) => slug !== input.slug), input.slug]);
+  if (input.image) await setImage(input.slug, input.image);
 }
 
 export async function updateOccasion(slug: string, input: { title?: string; lede?: string; image?: string }) {
@@ -99,11 +119,11 @@ export async function updateOccasion(slug: string, input: { title?: string; lede
         id,
         ...(input.title !== undefined ? { title: input.title } : {}),
         ...(input.lede !== undefined ? { descriptionHtml: input.lede } : {}),
-        ...(input.image ? { image: { src: input.image } } : {}),
       },
     },
   );
   failIfErrors(result.collectionUpdate.userErrors);
+  if (input.image !== undefined) await setImage(slug, input.image);
 }
 
 export async function deleteOccasion(slug: string) {
@@ -117,6 +137,7 @@ export async function deleteOccasion(slug: string) {
     failIfErrors(result.collectionDelete.userErrors);
   }
   await saveOrder((await savedOrder()).filter((entry) => entry !== slug));
+  await setImage(slug, "");
 }
 
 export async function saveOrder(slugs: string[]) {

@@ -201,7 +201,7 @@ adminContentRouter.post("/cms/occasions", needAdmin("cms"), async (req, res) => 
 
 adminContentRouter.patch("/cms/occasions/:slug", needAdmin("cms"), async (req, res) => {
   const body = parse(occasionBody.partial(), req.body);
-  try { await updateOccasion(param(req, "slug"), { ...body, image: body.image ? absoluteImage(body.image) : undefined }); }
+  try { await updateOccasion(param(req, "slug"), { ...body, image: body.image === undefined ? undefined : absoluteImage(body.image) }); }
   catch (error) { throw badRequest(error instanceof Error ? error.message : "Could not update the occasion"); }
   invalidateStorefrontHome();
   await audit(prisma, actorLabel(req), `Updated occasion ${param(req, "slug")}`);
