@@ -11,6 +11,7 @@ import { analyticsOverview } from "../services/analytics";
 import { announcementSchema, loadAnnouncement, saveAnnouncement } from "../services/announcement";
 import { footerSchema, loadFooter, saveFooter } from "../services/footer";
 import { collectionsBannerSchema, loadCollectionsBanner, saveCollectionsBanner } from "../services/collectionsBanner";
+import { loadProductSections, productSectionsSchema, saveProductSections } from "../services/productSections";
 import { loadSearchSettings, saveSearchSettings, searchSettingsSchema } from "../services/searchSettings";
 import { loadPromoPopup, promoPopupSchema, savePromoPopup } from "../services/promoPopup";
 import { commissions } from "../services/commissions";
@@ -289,6 +290,16 @@ adminContentRouter.get("/cms/collections-banner", needAdmin("cms"), async (_req,
 adminContentRouter.put("/cms/collections-banner", needAdmin("cms"), async (req, res) => {
   const saved = await saveCollectionsBanner(parse(collectionsBannerSchema, req.body));
   await audit(prisma, actorLabel(req), "Updated collections page banner");
+  res.json(saved);
+});
+
+adminContentRouter.get("/cms/product-sections", needAdmin("cms"), async (_req, res) => {
+  res.json(await loadProductSections());
+});
+
+adminContentRouter.put("/cms/product-sections", needAdmin("cms"), async (req, res) => {
+  const saved = await saveProductSections(parse(productSectionsSchema, req.body));
+  await audit(prisma, actorLabel(req), "Updated product page sections");
   res.json(saved);
 });
 

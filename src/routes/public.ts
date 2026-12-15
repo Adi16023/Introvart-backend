@@ -22,6 +22,7 @@ import { loadStorefrontHome } from "../services/storefront";
 import { shopifyConfigured } from "../services/shopify/client";
 import { shopifyProductByHandle, shopifyListCollections, shopifyCollectionByHandle } from "../services/shopify/catalog-read";
 import { listShopifyOffers } from "../services/shopify/discounts";
+import { loadProductSections } from "../services/productSections";
 
 export const publicRouter = Router();
 
@@ -258,6 +259,10 @@ publicRouter.get("/announcement", async (_req, res) => {
 
 publicRouter.get("/collections-banner", async (_req, res) => {
   res.json(await loadCollectionsBanner());
+});
+
+publicRouter.get("/product-sections", async (_req, res) => {
+  res.json(await loadProductSections());
 });
 
 publicRouter.get("/footer", async (_req, res) => {
