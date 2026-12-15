@@ -105,7 +105,7 @@ async function setShopifyImage(slug: string, imageRef: string) {
       stagedUploadsCreate: { stagedTargets: { url: string; resourceUrl: string; parameters: { name: string; value: string }[] }[]; userErrors: { message: string }[] };
     }>(
       `mutation($input: [StagedUploadInput!]!) { stagedUploadsCreate(input: $input) { stagedTargets { url resourceUrl parameters { name value } } userErrors { message } } }`,
-      { input: [{ resource: "COLLECTION_IMAGE", filename, mimeType, httpMethod: "POST", fileSize: String(bytes.length) }] },
+      { input: [{ resource: "IMAGE", filename, mimeType, httpMethod: "POST", fileSize: String(bytes.length) }] },
     );
     failIfErrors(staged.stagedUploadsCreate.userErrors);
     const target = staged.stagedUploadsCreate.stagedTargets[0];
