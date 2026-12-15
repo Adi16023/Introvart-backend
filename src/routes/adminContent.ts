@@ -192,20 +192,22 @@ adminContentRouter.post("/cms/occasions", needAdmin("cms"), async (req, res) => 
   const body = parse(occasionBody, req.body);
   const slug = slugify(body.title);
   if (!slug) throw badRequest("Give the occasion a name with letters or numbers");
-  try { await createOccasion({ slug, ...body, image: body.image ? absoluteImage(body.image) : undefined }); }
+  let warning: string | null = null;
+  try { warning = await createOccasion({ slug, ...body, image: body.image ? absoluteImage(body.image) : undefined }); }
   catch (error) { throw badRequest(error instanceof Error ? error.message : "Could not create the occasion"); }
   invalidateStorefrontHome();
   await audit(prisma, actorLabel(req), `Created occasion ${body.title}`);
-  res.status(201).json(await loadOccasions());
+  res.status(201).json({ occasions: await loadOccasions(), warning });
 });
 
 adminContentRouter.patch("/cms/occasions/:slug", needAdmin("cms"), async (req, res) => {
   const body = parse(occasionBody.partial(), req.body);
-  try { await updateOccasion(param(req, "slug"), { ...body, image: body.image === undefined ? undefined : absoluteImage(body.image) }); }
+  let warning: string | null = null;
+  try { warning = await updateOccasion(param(req, "slug"), { ...body, image: body.image === undefined ? undefined : absoluteImage(body.image) }); }
   catch (error) { throw badRequest(error instanceof Error ? error.message : "Could not update the occasion"); }
   invalidateStorefrontHome();
   await audit(prisma, actorLabel(req), `Updated occasion ${param(req, "slug")}`);
-  res.json(await loadOccasions());
+  res.json({ occasions: await loadOccasions(), warning });
 });
 
 adminContentRouter.put("/cms/occasions-order", needAdmin("cms"), async (req, res) => {
