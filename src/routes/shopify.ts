@@ -9,6 +9,7 @@ import { ensureIntrovartMetafields } from "../services/shopify/metafields";
 import { ingestShopifyOrder, type ShopifyOrderWebhook } from "../services/shopify/ingest-order";
 import { publishProductToShopify } from "../services/shopify/publish-product";
 import { monitorFacets, monitorProducts } from "../services/shopify/product-monitor";
+import { applyBulkDiscount } from "../services/shopify/bulk-discount";
 import { z } from "zod";
 
 export const shopifyWebhookRouter = Router();
@@ -53,13 +54,25 @@ shopifyAdminRouter.get("/shopify/products", needAdmin("catalogue"), async (req, 
     stock: z.enum(["all", "in", "out"]).default("all"),
     sort: z.enum(["updated", "created", "title", "inventory"]).default("updated"),
     cursor: z.string().max(400).default(""),
-    limit: z.coerce.number().int().min(5).max(50).default(25),
+    limit: z.coerce.number().int().min(5).max(100).default(50),
   }), req.query);
   res.json(await monitorProducts(filters));
 });
 
 shopifyAdminRouter.get("/shopify/products/facets", needAdmin("catalogue"), async (_req, res) => {
   res.json(await monitorFacets());
+});
+
+shopifyAdminRouter.post("/shopify/products/bulk-discount", needAdmin("catalogue"), async (req, res) => {
+  const input = parse(z.object({
+    ids: z.array(z.string().regex(/^\d{5,20}$/)).min(1).max(50),
+    percent: z.number().int().min(0).max(90),
+  }), req.body);
+  const ids = [...new Set(input.ids)];
+  const results = await applyBulkDiscount(ids, input.percent);
+  const done = results.filter((entry) => entry.ok).length;
+  await audit(prisma, actorLabel(req), `${input.percent ? `Set ${input.percent}% off` : "Removed discount"} on ${done}/${ids.length} Shopify products`);
+  res.json({ percent: input.percent, updated: done, failed: results.length - done, results });
 });
 
 shopifyAdminRouter.post("/shopify/ensure-metafields", needAdmin("catalogue"), async (req, res) => {
