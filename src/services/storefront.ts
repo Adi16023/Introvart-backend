@@ -9,7 +9,7 @@ import { loadMenu } from "./menu";
 import { fromPrice, loadConfig, type PricingConfig } from "./pricing";
 import { productImageSchema } from "./products";
 import { loadSearchSettings } from "./searchSettings";
-import { loadPromoPopup } from "./promoPopup";
+import { isInSchedule, loadPromoPopup } from "./promoPopup";
 import { loadPaymentSettings } from "./paymentSettings";
 import { cashfreeConfigured } from "./cashfree";
 import { loadHomepage, type HomepageConfig } from "./homepage";
@@ -76,7 +76,7 @@ async function buildStorefrontHome() {
     loadAnnouncement().then(applyDealsToAnnouncement),
     loadFooter(),
     loadSearchSettings(),
-    loadPromoPopup().then(applyDealToPopup),
+    loadPromoPopup().then(applyDealToPopup).then((popup) => (isInSchedule(popup) ? popup : { ...popup, enabled: false })),
     homepageDeals(),
     loadPaymentSettings(),
   ]);

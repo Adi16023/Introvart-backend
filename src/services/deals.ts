@@ -36,7 +36,10 @@ export async function applyDealToPopup(popup: PromoPopup): Promise<PromoPopup> {
   const deal = (await liveDeals()).find((entry) => entry.showAsPopup && entry.image);
   if (!deal) return popup;
   return {
+    ...popup,
     enabled: true,
+    kind: "image",
+    placement: "center",
     image: canonicalMediaUrl(deal.image),
     href: deal.href || "/shop",
     alt: deal.title,

@@ -373,7 +373,9 @@ adminContentRouter.get("/cms/popup", needAdmin("cms"), async (_req, res) => {
 adminContentRouter.put("/cms/popup", needAdmin("cms"), async (req, res) => {
   const body = parse(promoPopupSchema, req.body);
   const image = body.image ? await resolveCmsImage(req, body.image, "Popup image") : "";
-  const saved = await savePromoPopup({ ...body, image });
+  let saved;
+  try { saved = await savePromoPopup({ ...body, image }); }
+  catch (error) { throw badRequest(error instanceof Error ? error.message : "Could not save the popup"); }
   invalidateStorefrontHome();
   await audit(prisma, actorLabel(req), "Updated promo popup");
   res.json(saved);

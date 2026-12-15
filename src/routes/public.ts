@@ -10,7 +10,7 @@ import { loadAnnouncement } from "../services/announcement";
 import { applyDealToPopup, applyDealsToAnnouncement } from "../services/deals";
 import { loadFooter, newsletterSchema, subscribeNewsletter } from "../services/footer";
 import { loadCollectionsBanner } from "../services/collectionsBanner";
-import { loadPromoPopup } from "../services/promoPopup";
+import { isInSchedule, loadPromoPopup } from "../services/promoPopup";
 import { loadSearchSettings } from "../services/searchSettings";
 import { cashfreeConfigured } from "../services/cashfree";
 import { loadPaymentSettings } from "../services/paymentSettings";
@@ -282,7 +282,8 @@ publicRouter.get("/flash-sale", async (_req, res) => {
 });
 
 publicRouter.get("/promo-popup", async (_req, res) => {
-  res.json(await applyDealToPopup(await loadPromoPopup()));
+  const popup = await applyDealToPopup(await loadPromoPopup());
+  res.json(isInSchedule(popup) ? popup : { ...popup, enabled: false });
 });
 
 publicRouter.get("/search/settings", async (_req, res) => {

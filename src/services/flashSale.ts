@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { json, prisma } from "../lib/db";
 import { canonicalMediaUrl } from "../lib/storage";
-import { shopifyAdminGraphql, shopifyConfigured } from "./shopify/client";
+import { syncCodeDiscount } from "./codeDiscount";
 
 const KEY = "flash-sale";
 const DISCOUNT_KEY = "flash-sale-discount";
@@ -31,8 +31,6 @@ export const DEFAULT_FLASH_SALE: FlashSale = {
   enabled: false, eyebrow: "Flash sale", title: "Ends soon", subtitle: "", endsAt: "", code: "", percentOff: 0, buttonLabel: "Shop the sale", href: "/shop", image: "", background: "#1f1f1f", textColor: "#ffffff",
 };
 
-type DiscountRef = { id: string; code: string };
-
 async function read<T>(key: string): Promise<T | null> {
   const row = await prisma.siteSetting.findUnique({ where: { key } });
   return row?.data && typeof row.data === "object" && !Array.isArray(row.data) ? row.data as T : null;
@@ -51,49 +49,6 @@ export async function loadPublicFlashSale(): Promise<FlashSale | null> {
   return sale;
 }
 
-type UserErrors = { field?: string[] | null; message: string }[];
-const failIfErrors = (errors: UserErrors | undefined) => {
-  if (errors?.length) throw new Error(errors.map((entry) => entry.message).join(" "));
-};
-
-/** Keeps one Shopify code discount in step with the flash sale: same code, percentage and end time. */
-async function syncDiscount(sale: FlashSale) {
-  const wantsCode = Boolean(sale.code && sale.percentOff > 0);
-  const ref = await read<DiscountRef>(DISCOUNT_KEY);
-  if (!wantsCode) {
-    if (ref?.id) await shopifyAdminGraphql(`mutation($id: ID!) { discountCodeDeactivate(id: $id) { userErrors { message } } }`, { id: ref.id });
-    return;
-  }
-  if (!shopifyConfigured()) throw new Error("Shopify is not configured, so the code cannot be created.");
-  const discount = {
-    title: `Flash sale ${sale.code}`,
-    code: sale.code,
-    endsAt: sale.endsAt || null,
-    customerSelection: { all: true },
-    customerGets: { value: { percentage: sale.percentOff / 100 }, items: { all: true } },
-    appliesOncePerCustomer: false,
-  };
-  let id = ref?.id ?? "";
-  if (id) {
-    const updated = await shopifyAdminGraphql<{ discountCodeBasicUpdate: { userErrors: UserErrors } }>(
-      `mutation($id: ID!, $input: DiscountCodeBasicInput!) { discountCodeBasicUpdate(id: $id, basicCodeDiscount: $input) { userErrors { message } } }`,
-      { id, input: discount },
-    );
-    failIfErrors(updated.discountCodeBasicUpdate.userErrors);
-    await shopifyAdminGraphql(`mutation($id: ID!) { discountCodeActivate(id: $id) { userErrors { message } } }`, { id });
-  } else {
-    const created = await shopifyAdminGraphql<{ discountCodeBasicCreate: { codeDiscountNode: { id: string } | null; userErrors: UserErrors } }>(
-      `mutation($input: DiscountCodeBasicInput!) { discountCodeBasicCreate(basicCodeDiscount: $input) { codeDiscountNode { id } userErrors { message } } }`,
-      { input: { ...discount, startsAt: new Date().toISOString() } },
-    );
-    failIfErrors(created.discountCodeBasicCreate.userErrors);
-    id = created.discountCodeBasicCreate.codeDiscountNode?.id ?? "";
-    if (!id) throw new Error("Shopify did not create the code.");
-  }
-  const data = json({ id, code: sale.code } satisfies DiscountRef);
-  await prisma.siteSetting.upsert({ where: { key: DISCOUNT_KEY }, update: { data }, create: { key: DISCOUNT_KEY, data } });
-}
-
 export async function saveFlashSale(input: FlashSale): Promise<FlashSale> {
   if (input.enabled) {
     if (!input.endsAt || Number.isNaN(Date.parse(input.endsAt))) throw new Error("Set when the sale ends.");
@@ -102,7 +57,7 @@ export async function saveFlashSale(input: FlashSale): Promise<FlashSale> {
   }
   if ((input.code && !input.percentOff) || (!input.code && input.percentOff)) throw new Error("Enter both a code and a percentage off, or leave both empty.");
   // The code goes to Shopify first: if Shopify refuses it, nothing is published.
-  await syncDiscount(input.enabled ? input : { ...input, code: "", percentOff: 0 });
+  await syncCodeDiscount(DISCOUNT_KEY, { label: "Flash sale", code: input.code, percentOff: input.percentOff, endsAt: input.endsAt, active: input.enabled });
   const data = json(input);
   await prisma.siteSetting.upsert({ where: { key: KEY }, update: { data }, create: { key: KEY, data } });
   return input;
