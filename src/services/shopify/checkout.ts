@@ -36,7 +36,7 @@ function lineAttributes(line: PricedLine) {
 
 /** Sends the shopper's cart to Shopify and returns the hosted checkout address. */
 export async function createShopifyCheckout(input: CheckoutInput): Promise<{ checkoutUrl: string }> {
-  const { shopDomain, storefrontAccessToken, apiVersion } = env.shopify;
+  const { shopDomain, storefrontAccessToken, apiVersion, checkoutDomain } = env.shopify;
   if (!shopDomain) throw new HttpError(503, "Checkout is not available right now");
   if (!input.lines.length) throw badRequest("Your cart is empty");
 
@@ -56,7 +56,7 @@ export async function createShopifyCheckout(input: CheckoutInput): Promise<{ che
     if (input.coupon) query.set("discount", input.coupon);
     query.set("attributes[introvart_owner]", input.ownerId);
     if (input.customerId) query.set("attributes[introvart_customer]", input.customerId);
-    return { checkoutUrl: `https://${shopDomain}/cart/${path}?${query.toString()}` };
+    return { checkoutUrl: `https://${checkoutDomain || shopDomain}/cart/${path}?${query.toString()}` };
   }
 
   const attributes = [{ key: "introvart_owner", value: input.ownerId }, ...(input.customerId ? [{ key: "introvart_customer", value: input.customerId }] : [])];

@@ -49,6 +49,8 @@ services:
         sync: false
       - key: SHOPIFY_SHOP_DOMAIN # e.g. introvart.myshopify.com
         sync: false
+      - key: SHOPIFY_CHECKOUT_DOMAIN # optional branded checkout address, e.g. checkout.introvart.com
+        sync: false
       - key: SHOPIFY_CLIENT_ID
         sync: false
       - key: SHOPIFY_CLIENT_SECRET

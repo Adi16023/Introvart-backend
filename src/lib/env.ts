@@ -61,6 +61,8 @@ export const env = {
     apiVersion: process.env.SHOPIFY_API_VERSION ?? "2025-01",
     webhookSecret: process.env.SHOPIFY_WEBHOOK_SECRET ?? "",
     storefrontAccessToken: process.env.SHOPIFY_STOREFRONT_ACCESS_TOKEN ?? "",
+    // Branded checkout address (e.g. checkout.introvart.com) connected to the Shopify store; used for plain cart links.
+    checkoutDomain: (process.env.SHOPIFY_CHECKOUT_DOMAIN ?? "").replace(/^https?:\/\//, "").replace(/\/$/, "").split("/")[0],
     currency: (process.env.SHOPIFY_CURRENCY ?? "INR").toUpperCase(),
   },
   s3: {
