@@ -21,7 +21,7 @@ services:
         sync: false
       - key: STAFF_JWT_PUBLIC_KEY
         sync: false
-      - key: CORS_ORIGINS # comma separated, e.g. https://introvart.in,https://admin.introvart.in
+      - key: CORS_ORIGINS # comma separated, e.g. https://introvart.com,https://www.introvart.com (FRONTEND_URL and its www twin are added automatically)
         sync: false
       - key: S3_BUCKET
         value: products
@@ -43,9 +43,9 @@ services:
         sync: false
       - key: CASHFREE_ENV # sandbox while testing, production for live payments
         value: sandbox
-      - key: FRONTEND_URL # the storefront address, e.g. https://introvart.vercel.app
+      - key: FRONTEND_URL # the storefront address, e.g. https://introvart.com
         sync: false
-      - key: API_PUBLIC_URL # set to the final public URL, e.g. https://api.introvart.in
+      - key: API_PUBLIC_URL # set to the final public URL, e.g. https://api.introvart.com
         sync: false
       - key: SHOPIFY_SHOP_DOMAIN # e.g. introvart.myshopify.com
         sync: false

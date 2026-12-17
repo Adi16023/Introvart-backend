@@ -11,13 +11,31 @@ const publicUrl = (
     : configuredPublicUrl
 ) ?? renderExternalUrl ?? `http://localhost:${port}`;
 
+/**
+ * When CORS_ORIGINS is set it is a strict allow-list. FRONTEND_URL and its www/apex twin are always allowed too,
+ * so moving the storefront to a new domain cannot lock the site out of the API. An empty list still means "allow all".
+ */
+function withFrontendOrigins(listed: string[], frontendUrl: string) {
+  if (!listed.length) return listed;
+  const extra: string[] = [];
+  try {
+    const url = new URL(frontendUrl);
+    const host = url.hostname;
+    const twin = host.startsWith("www.") ? host.slice(4) : `www.${host}`;
+    extra.push(url.origin, `${url.protocol}//${twin}${url.port ? `:${url.port}` : ""}`);
+  } catch {
+    // FRONTEND_URL not set or not a URL: nothing to add.
+  }
+  return [...new Set([...listed, ...extra])];
+}
+
 export const env = {
   nodeEnv,
   port,
-  corsOrigins: (process.env.CORS_ORIGINS ?? "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean),
+  corsOrigins: withFrontendOrigins(
+    (process.env.CORS_ORIGINS ?? "").split(",").map((item) => item.trim()).filter(Boolean),
+    (process.env.FRONTEND_URL ?? "").replace(/\/$/, ""),
+  ),
   returnWindowDays: Number(process.env.RETURN_WINDOW_DAYS ?? 7),
   publicUrl,
   // Public address of the storefront, used to send shoppers back to their order after a payment.
