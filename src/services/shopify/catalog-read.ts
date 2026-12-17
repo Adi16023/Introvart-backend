@@ -44,6 +44,8 @@ type ShopifyCardProduct = {
   tags: string[];
   createdAt: string;
   totalInventory: number | null;
+  tracksInventory?: boolean | null;
+  variants?: { nodes: { inventoryPolicy: string }[] };
   featuredImage?: { url: string } | null;
   images?: { nodes: { url: string }[] };
   options: { name: string; values: string[] }[];
@@ -72,7 +74,8 @@ const PRODUCT_FIELDS = `
 
 /** Catalogue cards only — full variants/HTML load on PDP via productByHandle. */
 const PRODUCT_CARD_FIELDS = `
-  id title handle vendor productType status tags createdAt totalInventory
+  id title handle vendor productType status tags createdAt totalInventory tracksInventory
+  variants(first: 50) { nodes { inventoryPolicy } }
   featuredImage { url }
   images(first: 2) { nodes { url } }
   options { name values }
@@ -287,6 +290,8 @@ function mapProductCard(
   const sizeOption = product.options.find((option) => /size/i.test(option.name));
   const sizeOptions = sizeOption?.values ?? [];
   const inventory = product.totalInventory ?? 0;
+  // Out of stock only when Shopify tracks quantity, none is left, and no variant may oversell.
+  const soldOut = Boolean(product.tracksInventory) && inventory <= 0 && !(product.variants?.nodes ?? []).some((variant) => (variant.inventoryPolicy || "").toUpperCase() === "CONTINUE");
   const { boostedUntil: _b, suspended: _s, ...publicArtist } = artist;
   return {
     id: neonId || shopifyProductId || product.id,
@@ -310,7 +315,7 @@ function mapProductCard(
     reviewCount: 0,
     // POD/untracked inventory often reports 0 in Shopify — null means made-to-order (not Sold).
     // Art cards only show Sold when stock === 0; null allows the New badge for recent createdAt.
-    stock: inventory > 0 ? inventory : null,
+    stock: soldOut ? 0 : inventory > 0 ? inventory : null,
     status: "approved" as const,
     tags: product.tags,
     vendor: product.vendor,
