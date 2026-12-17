@@ -7,6 +7,7 @@ import { productImageSchema, productInclude } from "./products";
 import type { ProductVariant } from "@prisma/client";
 import { variantAvailable } from "./product-variants";
 import { shopifyConfigured } from "./shopify/client";
+import { soldOutProductIds } from "./shopify/inventory";
 import { shopifyListProducts, shopifyProductsInCollection } from "./shopify/catalog-read";
 
 function edit(a: string, b: string) {
@@ -205,7 +206,8 @@ export async function productsByIds(ids: string[]) {
     include: { artist: artistSelect, ...productInclude },
   });
   const order = new Map(ids.map((id, index) => [id, index]));
+  const soldOut = await soldOutProductIds(rows.map((row) => row.id));
   return rows
     .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
-    .map((a) => present(config, a));
+    .map((a) => (soldOut.has(a.id) ? { ...present(config, a), stock: 0 } : present(config, a)));
 }

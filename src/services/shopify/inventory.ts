@@ -1,3 +1,4 @@
+import { prisma } from "../../lib/db";
 import { shopifyAdminGraphql, shopifyConfigured } from "./client";
 
 export type LiveStock = { quantity: number; policy: "deny" | "continue"; tracked: boolean };
@@ -48,4 +49,25 @@ export function withStock<T extends { inventoryTracker: string; inventoryPolicy:
   const stock = variant.shopifyVariantId ? live.get(variant.shopifyVariantId) : undefined;
   if (!stock) return variant;
   return { ...variant, inventoryTracker: stock.tracked ? "shopify" : "", inventoryPolicy: stock.policy, inventoryQuantity: stock.quantity };
+}
+
+/** Ids of products whose every variant is tracked, has none left, and cannot be oversold (live from Shopify). */
+export async function soldOutProductIds(productIds: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (!productIds.length || !shopifyConfigured()) return out;
+  const variants = await prisma.productVariant.findMany({
+    where: { productId: { in: productIds } },
+    select: { productId: true, shopifyVariantId: true, inventoryTracker: true, inventoryPolicy: true, inventoryQuantity: true },
+  });
+  const live = await liveVariantStock(variants.map((variant) => variant.shopifyVariantId));
+  const byProduct = new Map<string, typeof variants>();
+  for (const variant of variants) byProduct.set(variant.productId, [...(byProduct.get(variant.productId) ?? []), variant]);
+  for (const [productId, list] of byProduct) {
+    const gone = list.every((variant) => {
+      const v = withStock(variant, live);
+      return Boolean(v.inventoryTracker) && v.inventoryPolicy !== "continue" && v.inventoryQuantity <= 0;
+    });
+    if (gone) out.add(productId);
+  }
+  return out;
 }

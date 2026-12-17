@@ -14,6 +14,7 @@ import { loadPaymentSettings } from "./paymentSettings";
 import { cashfreeConfigured } from "./cashfree";
 import { loadHomepage, type HomepageConfig } from "./homepage";
 import { shopifyConfigured } from "./shopify/client";
+import { soldOutProductIds } from "./shopify/inventory";
 import { shopifyListProducts, shopifyListCollections, shopifyProductsInCollection } from "./shopify/catalog-read";
 
 const cardSelect = {
@@ -309,13 +310,14 @@ export async function loadStorefrontSession(ownerId: string, customerId?: string
     loadConfig(),
     prisma.product.findMany({ where: { ...visibleProducts, id: { in: ids } }, select: cardSelect }),
   ]) : [null, []];
+  const soldOut = await soldOutProductIds(products.map((item) => item.id));
   return {
     customer, cartCount: cart._sum.quantity ?? 0,
     wishlist: wishlist.map((item) => item.productId),
     follows: follows.map((item) => item.artistId),
     recent: config ? ids.flatMap((id) => {
       const product = products.find((item) => item.id === id);
-      return product ? [card(config, product)] : [];
+      return product ? [soldOut.has(product.id) ? { ...card(config, product), stock: 0 } : card(config, product)] : [];
     }) : [],
     recentSearches: [...new Set(searches.map((item) => item.query))].slice(0, 6),
   };
