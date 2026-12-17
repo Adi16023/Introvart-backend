@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { prisma } from "../../lib/db";
 import { shopifyAdminGraphql, shopifyConfigured, numericIdFromGid } from "./client";
 import { discountBadgeFromTags, shopifyDiscountBadgesByProductId } from "./discounts";
@@ -559,4 +560,75 @@ export async function shopifyProductsInCollection(handle: string, input: { page:
     limit: input.limit,
     items: items.slice(start, start + input.limit),
   };
+}
+
+/**
+ * Products created directly in Shopify have no row in our database, but the cart, pricing and orders all
+ * work from that row. This copies an ACTIVE Shopify product (by numeric id or handle) into the database
+ * the first time a shopper tries to buy it, and returns the new id.
+ */
+export async function materializeShopifyProduct(ref: string): Promise<string | null> {
+  if (!shopifyConfigured() || !ref) return null;
+  const data = /^\d+$/.test(ref)
+    ? await shopifyAdminGraphql<{ product: ShopifyProduct | null }>(
+        `query($id: ID!) { product(id: $id) { ${PRODUCT_FIELDS} } }`,
+        { id: `gid://shopify/Product/${ref}` },
+      ).then((result) => result.product)
+    : await shopifyAdminGraphql<{ productByHandle: ShopifyProduct | null }>(
+        `query($handle: String!) { productByHandle(handle: $handle) { ${PRODUCT_FIELDS} } }`,
+        { handle: ref },
+      ).then((result) => result.productByHandle);
+  if (!data || data.status !== "ACTIVE") return null;
+  const shopifyId = numericIdFromGid(data.id);
+  if (!shopifyId) return null;
+  const existing = await prisma.product.findFirst({ where: { OR: [{ shopifyProductId: shopifyId }, { slug: data.handle }] }, select: { id: true } });
+  if (existing) return existing.id;
+
+  const artist = await artistLookup(data.metafieldArtist?.value ?? null, data.vendor);
+  const artistRow = (await prisma.artist.findUnique({ where: { id: artist.id }, select: { id: true } }))
+    ?? (await prisma.artist.findFirst({ where: { name: { equals: "Introvart", mode: "insensitive" }, suspended: false }, select: { id: true } }));
+  if (!artistRow) return null;
+
+  const mapped = mapProduct(data, artist, null);
+  const id = `PROD-${randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+  const created = await prisma.product.create({
+    data: {
+      id,
+      slug: mapped.slug,
+      title: mapped.title,
+      artistId: artistRow.id,
+      story: mapped.story,
+      image: mapped.image,
+      category: mapped.category,
+      fulfilment: mapped.fulfilment,
+      basePrice: mapped.basePrice,
+      stock: mapped.stock,
+      status: "approved",
+      tags: mapped.tags,
+      vendor: mapped.vendor,
+      productType: mapped.productType,
+      descriptionHtml: mapped.descriptionHtml,
+      published: true,
+      catalogStatus: "active",
+      options: mapped.options,
+      images: mapped.images,
+      shopifyProductId: shopifyId,
+      shopifySyncedAt: new Date(),
+      variants: {
+        create: mapped.variants.map((variant, index) => ({
+          optionValues: variant.optionValues,
+          sku: variant.sku,
+          price: variant.price,
+          compareAtPrice: variant.compareAtPrice,
+          inventoryQuantity: variant.inventoryQuantity,
+          inventoryPolicy: variant.inventoryPolicy,
+          image: variant.image,
+          sort: index,
+          shopifyVariantId: variant.shopifyVariantId,
+        })),
+      },
+    },
+    select: { id: true },
+  });
+  return created.id;
 }

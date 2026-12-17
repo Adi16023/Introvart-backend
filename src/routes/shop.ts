@@ -6,6 +6,7 @@ import { badRequest, conflict, notFound, param, parse, uid } from "../lib/http";
 import { needCustomer, needOwner } from "../lib/identity";
 import { productsByIds } from "../services/catalog";
 import { resolveNeonArtistId, resolveNeonProductId } from "../services/catalog-resolve";
+import { materializeShopifyProduct } from "../services/shopify/catalog-read";
 import { computeTotals, loadPricedCart } from "../services/cart";
 import { commissions } from "../services/commissions";
 import { resolveMedia, resolveOne } from "../lib/media";
@@ -257,7 +258,7 @@ shopRouter.post("/cart/items", async (req, res) => {
   let data: { productId: string | null; title: string; artistName: string; image: string; fulfilment: string };
   let chosenVariant: ProductVariant | null = null;
   if (body.productId) {
-    const neonProductId = await resolveNeonProductId(body.productId);
+    const neonProductId = (await resolveNeonProductId(body.productId)) ?? (await materializeShopifyProduct(body.productId).catch(() => null));
     const product = neonProductId
       ? await prisma.product.findFirst({ where: { id: neonProductId, status: "approved", artist: { suspended: false } }, include: { artist: true, variants: true } })
       : null;
