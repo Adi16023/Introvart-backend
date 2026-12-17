@@ -23,6 +23,9 @@ function withFrontendOrigins(listed: string[], frontendUrl: string) {
     const host = url.hostname;
     const twin = host.startsWith("www.") ? host.slice(4) : `www.${host}`;
     extra.push(url.origin, `${url.protocol}//${twin}${url.port ? `:${url.port}` : ""}`);
+    // The admin and artist portals run on subdomains of the shop's domain.
+    const apex = host.replace(/^www\./, "");
+    for (const sub of ["admin", "artist", "creator", "fulfil"]) extra.push(`${url.protocol}//${sub}.${apex}${url.port ? `:${url.port}` : ""}`);
   } catch {
     // FRONTEND_URL not set or not a URL: nothing to add.
   }
