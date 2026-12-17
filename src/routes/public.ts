@@ -24,6 +24,7 @@ import { loadStorefrontHome } from "../services/storefront";
 import { shopifyConfigured } from "../services/shopify/client";
 import { shopifyProductByHandle, shopifyListCollections, shopifyCollectionByHandle } from "../services/shopify/catalog-read";
 import { listShopifyOffers } from "../services/shopify/discounts";
+import { loadShopifyPolicies } from "../services/shopify/policies";
 import { loadProductSections } from "../services/productSections";
 
 export const publicRouter = Router();
@@ -428,6 +429,13 @@ publicRouter.get("/blog/:slug", async (req, res) => {
 });
 
 publicRouter.get("/policies", async (_req, res) => res.json(await prisma.policy.findMany()));
+
+// Legal pages kept in Shopify (privacy, returns/refunds, shipping, terms). 404 when Shopify has none, so the storefront falls back to its own copy.
+publicRouter.get("/policies/shopify/:slug", async (req, res) => {
+  const policy = (await loadShopifyPolicies())[param(req, "slug")];
+  if (!policy) throw notFound("Policy not found");
+  res.json(policy);
+});
 
 publicRouter.get("/policies/:slug", async (req, res) => {
   const policy = await prisma.policy.findUnique({ where: { slug: param(req, "slug") } });
