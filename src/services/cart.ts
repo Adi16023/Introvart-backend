@@ -1,3 +1,4 @@
+import { liveVariantStock, withStock } from "./shopify/inventory";
 import type { CartItem, Product, ProductVariant } from "@prisma/client";
 import type { Db } from "../lib/db";
 import { couponDiscount, pincodeInfo, unitPrice, type PricingConfig } from "./pricing";
@@ -52,11 +53,13 @@ export async function loadPricedCart(db: Db, ownerId: string, config: PricingCon
       })
     : [];
   const byId = new Map(products.map((product) => [product.id, product]));
+  const live = await liveVariantStock(products.flatMap((product) => product.variants.map((variant) => variant.shopifyVariantId)));
   const discountBadges = shopifyConfigured() ? await shopifyDiscountBadgesByProductId() : new Map<string, string>();
 
   const lines: PricedLine[] = items.map((item) => {
     const product = item.productId ? byId.get(item.productId) ?? null : null;
-    const variant = product?.variants.find((entry) => entry.id === item.variantId) ?? null;
+    const rawVariant = product?.variants.find((entry) => entry.id === item.variantId) ?? null;
+    const variant = rawVariant ? withStock(rawVariant, live) : null;
     // Prices always come from the catalogue, never from the client.
     const fulfilment = product ? product.fulfilment : item.fulfilment;
     const price = variant?.price ?? unitPrice(config, {
@@ -71,7 +74,7 @@ export async function loadPricedCart(db: Db, ownerId: string, config: PricingCon
     if (item.productId && (!product || product.status !== "approved")) problem = `${item.title} is no longer available`;
     else if (product?.variants.length && !variant) problem = `Choose a valid variant for ${item.title}`;
     else if (item.variantId && !variant) problem = `The selected variant of ${item.title} is no longer available`;
-    else if (variant && !variantAvailable(variant, item.quantity)) problem = `The selected variant of ${item.title} has insufficient stock`;
+    else if (variant && !variantAvailable(variant, item.quantity)) problem = variant.inventoryQuantity < 1 ? `${item.title} is out of stock` : `Only ${variant.inventoryQuantity} of ${item.title} left`;
     else if (product && product.stock !== null && product.stock < item.quantity) {
       problem = product.stock === 0 ? `${item.title} is sold out` : `Only ${product.stock} of ${item.title} left`;
     }

@@ -10,6 +10,7 @@ type ShopifyVariant = {
   price: ShopifyMoney;
   compareAtPrice: ShopifyMoney;
   inventoryQuantity: number | null;
+  inventoryItem?: { tracked: boolean } | null;
   inventoryPolicy: string;
   selectedOptions: { name: string; value: string }[];
   image?: { url: string } | null;
@@ -62,6 +63,7 @@ const PRODUCT_FIELDS = `
   variants(first: 100) {
     nodes {
       id sku price compareAtPrice inventoryQuantity inventoryPolicy
+      inventoryItem { tracked }
       selectedOptions { name value }
       image { url }
     }
@@ -175,7 +177,7 @@ function mapProduct(product: ShopifyProduct, artist: ArtistRow, neonId?: string 
     sku: variant.sku || "",
     price: Number(variant.price || 0),
     compareAtPrice: variant.compareAtPrice != null ? Number(variant.compareAtPrice) : null,
-    inventoryTracker: "",
+    inventoryTracker: variant.inventoryItem?.tracked ? "shopify" : "",
     inventoryQuantity: variant.inventoryQuantity ?? 0,
     inventoryPolicy: (variant.inventoryPolicy || "DENY").toLowerCase() === "continue" ? "continue" as const : "deny" as const,
     image: variant.image?.url || "",
@@ -620,6 +622,7 @@ export async function materializeShopifyProduct(ref: string): Promise<string | n
           sku: variant.sku,
           price: variant.price,
           compareAtPrice: variant.compareAtPrice,
+          inventoryTracker: variant.inventoryTracker,
           inventoryQuantity: variant.inventoryQuantity,
           inventoryPolicy: variant.inventoryPolicy,
           image: variant.image,

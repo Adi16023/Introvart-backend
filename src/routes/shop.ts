@@ -7,6 +7,7 @@ import { needCustomer, needOwner } from "../lib/identity";
 import { productsByIds } from "../services/catalog";
 import { resolveNeonArtistId, resolveNeonProductId } from "../services/catalog-resolve";
 import { materializeShopifyProduct } from "../services/shopify/catalog-read";
+import { liveVariantStock, withStock } from "../services/shopify/inventory";
 import { computeTotals, loadPricedCart } from "../services/cart";
 import { commissions } from "../services/commissions";
 import { resolveMedia, resolveOne } from "../lib/media";
@@ -264,9 +265,10 @@ shopRouter.post("/cart/items", async (req, res) => {
       : null;
     if (!product) throw notFound("Product not available");
     if (product.giftCard) throw badRequest("Purchase gift cards through the gift-card page");
-    const variant = selectedVariant(product.variants, body.variantId);
+    const rawVariant = selectedVariant(product.variants, body.variantId);
+    const variant = rawVariant ? withStock(rawVariant, await liveVariantStock([rawVariant.shopifyVariantId])) : null;
     chosenVariant = variant;
-    if (variant && !variantAvailable(variant, body.quantity)) throw conflict("The selected variant has insufficient stock");
+    if (variant && !variantAvailable(variant, body.quantity)) throw conflict(variant.inventoryQuantity < 1 ? `${product.title} is out of stock` : "The selected variant has insufficient stock");
     if (product.fulfilment === "commission") throw badRequest("Commissions are requested, not added to the cart");
     if (product.stock !== null && product.stock < 1) throw conflict(`${product.title} is sold out`);
     if (product.fulfilment === "personalized") {
