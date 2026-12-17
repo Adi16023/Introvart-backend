@@ -120,11 +120,21 @@ async function claimGuestOrders(customerId: string, phoneValue: string, guestOwn
 shopRouter.post("/track-order", async (req, res) => {
   const body = parse(z.object({
     orderId: z.string().trim().min(1).max(80),
+    email: z.string().trim().toLowerCase().max(254).optional(),
   }), req.body);
-  const order = await prisma.order.findUnique({
+  let order = await prisma.order.findUnique({
     where: { id: body.orderId },
     include: { items: true },
   });
+  // Links in Shopify's emails carry the Shopify order number (#1001) plus the buyer's email, which must match.
+  if (!order && body.email) {
+    const name = body.orderId.startsWith("#") ? body.orderId : `#${body.orderId}`;
+    const found = await prisma.order.findFirst({
+      where: { shopifyOrderName: name, email: { equals: body.email, mode: "insensitive" } },
+      include: { items: true },
+    });
+    order = found;
+  }
   if (!order || order.paymentStatus === "failed") throw notFound("No order matches that order ID");
   const tracking = await customerTracking(order.id);
   res.set("Cache-Control", "private, no-store").json({ order, tracking });
