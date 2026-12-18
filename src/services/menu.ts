@@ -94,7 +94,7 @@ export const DEFAULT_MENU: MenuConfig = {
     headline: "Here to help you find your next favourite piece.",
     tiles: [
       { title: "Our Story", href: "/about", image: "/rooms/living-room.webp" },
-      { title: "Our blogs", href: "/blog", image: "/rooms/office-room.webp" },
+      { title: "Our Blogs", href: "/blog", image: "/rooms/office-room.webp" },
       { title: "Our Services", href: "/about", image: "/rooms/hallway-room.webp" },
     ],
     links: [
@@ -123,7 +123,7 @@ export function repairHelpLink<T extends { title: string; href: string }>(link: 
   if (name === "contact" || name === "contact us") return { ...link, href: "/contact" };
   if (name === "about us" || name === "story") return { ...link, href: "/about" };
   if (name === "journal" || name === "blog" || name === "blogs") {
-    return { ...link, title: /^our\s/i.test(link.title.trim()) ? "Our blogs" : "Blogs", href: "/blog" };
+    return { ...link, title: /^our\s/i.test(link.title.trim()) ? "Our Blogs" : "Blogs", href: "/blog" };
   }
   return link;
 }
