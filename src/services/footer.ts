@@ -89,7 +89,6 @@ export const DEFAULT_FOOTER: FooterConfig = {
       title: "Studios",
       links: [
         { title: "Account", href: "/account" },
-        { title: "Fulfilment", href: "/fulfil" },
       ],
     },
   ],
@@ -117,7 +116,7 @@ function normalizeFooter(value: unknown): FooterConfig | null {
 export async function loadFooter(): Promise<FooterConfig> {
   const row = await prisma.siteSetting.findUnique({ where: { key: KEY } });
   const footer = normalizeFooter(row?.data) ?? DEFAULT_FOOTER;
-  return { ...footer, columns: footer.columns.map((column) => ({ ...column, links: column.links.filter((link) => !/^\/admin(\/|$)/.test(link.href)).map(repairHelpLink) })) };
+  return { ...footer, columns: footer.columns.map((column) => ({ ...column, links: column.links.filter((link) => !/^\/(admin|fulfil)(\/|$)/.test(link.href)).map(repairHelpLink) })) };
 }
 
 export async function saveFooter(input: FooterConfig): Promise<FooterConfig> {
