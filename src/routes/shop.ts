@@ -590,7 +590,8 @@ shopRouter.get("/me/wishlist", async (req, res) => {
 });
 
 shopRouter.put("/me/wishlist/:productId", async (req, res) => {
-  const productId = await resolveNeonProductId(param(req, "productId"));
+  const ref = param(req, "productId");
+  const productId = (await resolveNeonProductId(ref)) ?? (await materializeShopifyProduct(ref).catch(() => null));
   if (!productId) throw notFound("Product not found");
   await prisma.wishlistItem.upsert({ where: { ownerId_productId: { ownerId: req.ownerId!, productId } }, create: { ownerId: req.ownerId!, productId }, update: {} });
   res.status(204).end();

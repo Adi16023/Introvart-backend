@@ -311,9 +311,13 @@ export async function loadStorefrontSession(ownerId: string, customerId?: string
     prisma.product.findMany({ where: { ...visibleProducts, id: { in: ids } }, select: cardSelect }),
   ]) : [null, []];
   const soldOut = await soldOutProductIds(products.map((item) => item.id));
+  // Products that live in Shopify are listed by their Shopify id until someone saves or buys them, so the heart
+  // must also match that id once the wish is stored under our own.
+  const wishIds = wishlist.map((item) => item.productId);
+  const bridged = wishIds.length ? await prisma.product.findMany({ where: { id: { in: wishIds }, shopifyProductId: { not: null } }, select: { shopifyProductId: true } }) : [];
   return {
     customer, cartCount: cart._sum.quantity ?? 0,
-    wishlist: wishlist.map((item) => item.productId),
+    wishlist: [...wishIds, ...bridged.flatMap((item) => (item.shopifyProductId ? [item.shopifyProductId] : []))],
     follows: follows.map((item) => item.artistId),
     recent: config ? ids.flatMap((id) => {
       const product = products.find((item) => item.id === id);
