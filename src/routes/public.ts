@@ -8,6 +8,7 @@ import { canonicalMediaUrl } from "../lib/storage";
 import { loadMenu } from "../services/menu";
 import { loadAnnouncement } from "../services/announcement";
 import { applyDealToPopup, applyDealsToAnnouncement } from "../services/deals";
+import { loadSeo } from "../services/seo";
 import { loadFooter, newsletterSchema, subscribeNewsletter } from "../services/footer";
 import { loadCollectionsBanner } from "../services/collectionsBanner";
 import { isInSchedule, loadPromoPopup } from "../services/promoPopup";
@@ -266,6 +267,11 @@ publicRouter.get("/collections-banner", async (_req, res) => {
 
 publicRouter.get("/product-sections", async (_req, res) => {
   res.json(await loadProductSections());
+});
+
+publicRouter.get("/seo", async (_req, res) => {
+  res.set("Cache-Control", "public, max-age=30");
+  res.json(await loadSeo());
 });
 
 publicRouter.get("/footer", async (_req, res) => {

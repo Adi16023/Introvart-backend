@@ -10,6 +10,7 @@ import { loadMenu, menuSchema, saveMenu } from "../services/menu";
 import { analyticsOverview } from "../services/analytics";
 import { announcementSchema, loadAnnouncement, saveAnnouncement } from "../services/announcement";
 import { footerSchema, loadFooter, saveFooter } from "../services/footer";
+import { loadSeo, saveSeo, seoSchema } from "../services/seo";
 import { collectionsBannerSchema, loadCollectionsBanner, saveCollectionsBanner } from "../services/collectionsBanner";
 import { createOccasion, deleteOccasion, importLegacyOccasions, loadOccasions, saveOrder as saveOccasionOrder, updateOccasion } from "../services/occasions";
 import { loadProductSections, productSectionsSchema, saveProductSections } from "../services/productSections";
@@ -352,6 +353,16 @@ adminContentRouter.put("/cms/footer", needAdmin("cms"), async (req, res) => {
   const saved = await saveFooter(parse(footerSchema, req.body));
   invalidateStorefrontHome();
   await audit(prisma, actorLabel(req), "Updated storefront footer");
+  res.json(saved);
+});
+
+adminContentRouter.get("/cms/seo", needAdmin("cms"), async (_req, res) => {
+  res.json(await loadSeo());
+});
+
+adminContentRouter.put("/cms/seo", needAdmin("cms"), async (req, res) => {
+  const saved = await saveSeo(parse(seoSchema, req.body));
+  await audit(prisma, actorLabel(req), "Updated page titles, descriptions and addresses");
   res.json(saved);
 });
 
