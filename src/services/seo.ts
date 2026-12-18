@@ -30,7 +30,7 @@ export const TEMPLATE_KEYS = ["product", "collection", "blog"] as const;
 export const seoSchema = z
   .object({
     pages: z.record(pagePath, entry).default({}),
-    templates: z.record(z.enum(TEMPLATE_KEYS), template).default({}),
+    templates: z.object({ product: template.optional(), collection: template.optional(), blog: template.optional() }).default({}),
   })
   .superRefine((value, context) => {
     const seen = new Map<string, string>();
