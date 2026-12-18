@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { json, prisma } from "../lib/db";
+import { repairHelpLink } from "./menu";
 
 const KEY = "footer";
 const SUBSCRIBERS_KEY = "newsletter-subscribers";
@@ -116,7 +117,8 @@ function normalizeFooter(value: unknown): FooterConfig | null {
 
 export async function loadFooter(): Promise<FooterConfig> {
   const row = await prisma.siteSetting.findUnique({ where: { key: KEY } });
-  return normalizeFooter(row?.data) ?? DEFAULT_FOOTER;
+  const footer = normalizeFooter(row?.data) ?? DEFAULT_FOOTER;
+  return { ...footer, columns: footer.columns.map((column) => ({ ...column, links: column.links.map(repairHelpLink) })) };
 }
 
 export async function saveFooter(input: FooterConfig): Promise<FooterConfig> {

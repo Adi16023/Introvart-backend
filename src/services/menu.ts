@@ -94,14 +94,14 @@ export const DEFAULT_MENU: MenuConfig = {
     headline: "Here to help you find your next favourite piece.",
     tiles: [
       { title: "Our Story", href: "/about", image: "/rooms/living-room.webp" },
-      { title: "Our Journal", href: "/blog", image: "/rooms/office-room.webp" },
+      { title: "Our blogs", href: "/blog", image: "/rooms/office-room.webp" },
       { title: "Our Services", href: "/about", image: "/rooms/hallway-room.webp" },
     ],
     links: [
       { title: "About us", href: "/about" },
-      { title: "Contact us", href: "/about" },
+      { title: "Contact us", href: "/contact" },
       { title: "Blogs", href: "/blog" },
-      { title: "FAQs", href: "/about" },
+      { title: "FAQs", href: "/faq" },
     ],
   },
 };
@@ -113,10 +113,30 @@ const mapImages = (menu: MenuConfig, convert: (ref: string) => string): MenuConf
   help: { ...menu.help, tiles: menu.help.tiles.map((tile) => ({ ...tile, image: convert(tile.image) })) },
 });
 
+/**
+ * Older saved menus and footers pointed FAQs and Contact at the About page and called the blog "Journal".
+ * Correct those by name so help links always land on the right page; saving the menu in admin stores the fix.
+ */
+export function repairHelpLink<T extends { title: string; href: string }>(link: T): T {
+  const name = link.title.trim().toLowerCase().replace(/^our\s+/, "");
+  if (name === "faq" || name === "faqs") return { ...link, href: "/faq" };
+  if (name === "contact" || name === "contact us") return { ...link, href: "/contact" };
+  if (name === "about us" || name === "story") return { ...link, href: "/about" };
+  if (name === "journal" || name === "blog" || name === "blogs") {
+    return { ...link, title: /^our\s/i.test(link.title.trim()) ? "Our blogs" : "Blogs", href: "/blog" };
+  }
+  return link;
+}
+
+const repairMenu = (menu: MenuConfig): MenuConfig => ({
+  ...menu,
+  help: { ...menu.help, tiles: menu.help.tiles.map(repairHelpLink), links: menu.help.links.map(repairHelpLink) },
+});
+
 export async function loadMenu(): Promise<MenuConfig> {
   const row = await prisma.menuConfig.findUnique({ where: { id: 1 } });
   const parsed = menuSchema.safeParse(row?.data);
-  return mapImages(parsed.success ? parsed.data : DEFAULT_MENU, (ref) => (ref ? canonicalMediaUrl(ref) : ""));
+  return mapImages(repairMenu(parsed.success ? parsed.data : DEFAULT_MENU), (ref) => (ref ? canonicalMediaUrl(ref) : ""));
 }
 
 export async function saveMenu(req: Request, input: MenuConfig): Promise<MenuConfig> {
